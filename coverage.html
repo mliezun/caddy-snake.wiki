@@ -1,0 +1,1131 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>caddy-snake: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (5.9%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">not covered</span>
+				<span class="cov8">covered</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">// Caddy plugin to serve Python apps.
+package caddysnake
+
+// #cgo pkg-config: python3-embed
+// #include "caddysnake.h"
+import "C"
+import (
+        _ "embed"
+        "errors"
+        "fmt"
+        "io"
+        "net"
+        "net/http"
+        "net/textproto"
+        "net/url"
+        "os"
+        "path/filepath"
+        "regexp"
+        "runtime"
+        "strconv"
+        "strings"
+        "sync"
+        "time"
+        "unsafe"
+
+        "github.com/caddyserver/caddy/v2"
+        "github.com/caddyserver/caddy/v2/caddyconfig/caddyfile"
+        "github.com/caddyserver/caddy/v2/caddyconfig/httpcaddyfile"
+        "github.com/caddyserver/caddy/v2/modules/caddyhttp"
+        "github.com/gorilla/websocket"
+        "go.uber.org/zap"
+)
+
+//go:embed caddysnake.py
+var caddysnake_py string
+
+// AppServer defines the interface to interacting with a WSGI or ASGI server
+type AppServer interface {
+        Cleanup() error
+        HandleRequest(w http.ResponseWriter, r *http.Request) error
+}
+
+// CaddySnake module that communicates with a Python app
+type CaddySnake struct {
+        ModuleWsgi string `json:"module_wsgi,omitempty"`
+        ModuleAsgi string `json:"module_asgi,omitempty"`
+        Lifespan   string `json:"lifespan,omitempty"`
+        VenvPath   string `json:"venv_path,omitempty"`
+        logger     *zap.Logger
+        app        AppServer
+}
+
+// UnmarshalCaddyfile implements caddyfile.Unmarshaler.
+func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span class="cov0" title="0">{
+        for d.Next() </span><span class="cov0" title="0">{
+                args := d.RemainingArgs()
+                if len(args) == 1 </span><span class="cov0" title="0">{
+                        f.ModuleWsgi = args[0]
+                }</span> else<span class="cov0" title="0"> if len(args) == 0 </span><span class="cov0" title="0">{
+                        for nesting := d.Nesting(); d.NextBlock(nesting); </span><span class="cov0" title="0">{
+                                switch d.Val() </span>{
+                                case "module_asgi":<span class="cov0" title="0">
+                                        if !d.Args(&amp;f.ModuleAsgi) </span><span class="cov0" title="0">{
+                                                return d.Errf("expected exactly one argument for module_asgi")
+                                        }</span>
+                                case "module_wsgi":<span class="cov0" title="0">
+                                        if !d.Args(&amp;f.ModuleWsgi) </span><span class="cov0" title="0">{
+                                                return d.Errf("expected exactly one argument for module_wsgi")
+                                        }</span>
+                                case "lifespan":<span class="cov0" title="0">
+                                        if !d.Args(&amp;f.Lifespan) || (f.Lifespan != "on" &amp;&amp; f.Lifespan != "off") </span><span class="cov0" title="0">{
+                                                return d.Errf("expected exactly one argument for lifespan: on|off")
+                                        }</span>
+                                case "venv":<span class="cov0" title="0">
+                                        if !d.Args(&amp;f.VenvPath) </span><span class="cov0" title="0">{
+                                                return d.Errf("expected exactly one argument for venv")
+                                        }</span>
+                                default:<span class="cov0" title="0">
+                                        return d.Errf("unknown subdirective: %s", d.Val())</span>
+                                }
+                        }
+                } else<span class="cov0" title="0"> {
+                        return d.ArgErr()
+                }</span>
+        }
+        <span class="cov0" title="0">return nil</span>
+}
+
+// CaddyModule returns the Caddy module information.
+func (CaddySnake) CaddyModule() caddy.ModuleInfo <span class="cov8" title="1">{
+        return caddy.ModuleInfo{
+                ID:  "http.handlers.python",
+                New: func() caddy.Module </span><span class="cov8" title="1">{ return new(CaddySnake) }</span>,
+        }
+}
+
+// Provision sets up the module.
+func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov0" title="0">{
+        f.logger = ctx.Logger(f)
+        if f.ModuleWsgi != "" </span><span class="cov0" title="0">{
+                w, err := NewWsgi(f.ModuleWsgi, f.VenvPath)
+                if err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+                <span class="cov0" title="0">if f.Lifespan != "" </span><span class="cov0" title="0">{
+                        f.logger.Warn("lifespan is only used in ASGI mode", zap.String("lifespan", f.Lifespan))
+                }</span>
+                <span class="cov0" title="0">f.logger.Info("imported wsgi app", zap.String("module_wsgi", f.ModuleWsgi), zap.String("venv_path", f.VenvPath))
+                f.app = w</span>
+        } else<span class="cov0" title="0"> if f.ModuleAsgi != "" </span><span class="cov0" title="0">{
+                var err error
+                f.app, err = NewAsgi(f.ModuleAsgi, f.VenvPath, f.Lifespan == "on")
+                if err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+        }
+        <span class="cov0" title="0">return nil</span>
+}
+
+// Validate implements caddy.Validator.
+func (m *CaddySnake) Validate() error <span class="cov0" title="0">{
+        return nil
+}</span>
+
+// Cleanup frees resources uses by module
+func (m *CaddySnake) Cleanup() error <span class="cov0" title="0">{
+        if m != nil &amp;&amp; m.app != nil </span><span class="cov0" title="0">{
+                m.logger.Info("cleaning up module")
+                return m.app.Cleanup()
+        }</span>
+        <span class="cov0" title="0">return nil</span>
+}
+
+// ServeHTTP implements caddyhttp.MiddlewareHandler.
+func (f CaddySnake) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp.Handler) error <span class="cov0" title="0">{
+        if err := f.app.HandleRequest(w, r); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov0" title="0">return next.ServeHTTP(w, r)</span>
+}
+
+// Interface guards
+var (
+        _ caddy.Provisioner           = (*CaddySnake)(nil)
+        _ caddy.Validator             = (*CaddySnake)(nil)
+        _ caddy.CleanerUpper          = (*CaddySnake)(nil)
+        _ caddyhttp.MiddlewareHandler = (*CaddySnake)(nil)
+        _ caddyfile.Unmarshaler       = (*CaddySnake)(nil)
+)
+
+func parsePythonDirective(h httpcaddyfile.Helper) (caddyhttp.MiddlewareHandler, error) <span class="cov0" title="0">{
+        var app CaddySnake
+        if err := app.UnmarshalCaddyfile(h.Dispenser); err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov0" title="0">return app, nil</span>
+}
+
+// WsgiRequestHandler tracks the state of a HTTP request to a WSGI App
+type WsgiRequestHandler struct {
+        status_code C.int
+        headers     *C.MapKeyVal
+        body        *C.char
+        body_size   C.size_t
+}
+
+var wsgi_lock sync.RWMutex = sync.RWMutex{}
+var wsgi_request_counter int64 = 0
+var wsgi_handlers map[int64]chan WsgiRequestHandler = map[int64]chan WsgiRequestHandler{}
+
+func init() <span class="cov8" title="1">{
+        setup_py := C.CString(caddysnake_py)
+        defer C.free(unsafe.Pointer(setup_py))
+        C.Py_init_and_release_gil(setup_py)
+        caddy.RegisterModule(CaddySnake{})
+        httpcaddyfile.RegisterHandlerDirective("python", parsePythonDirective)
+}</span>
+
+// findSitePackagesInVenv searches for the site-packages directory in a given venv.
+// It returns the absolute path to the site-packages directory if found, or an error otherwise.
+func findSitePackagesInVenv(venvPath string) (string, error) <span class="cov8" title="1">{
+        libPath := filepath.Join(venvPath, "lib")
+        pythonDir, err := findPythonDirectory(libPath)
+        if err != nil </span><span class="cov8" title="1">{
+                return "", err
+        }</span>
+        <span class="cov8" title="1">sitePackagesPath := filepath.Join(libPath, pythonDir, "site-packages")
+        fileInfo, err := os.Stat(sitePackagesPath)
+        if err != nil </span><span class="cov8" title="1">{
+                if os.IsNotExist(err) </span><span class="cov8" title="1">{
+                        return "", fmt.Errorf("site-packages directory does not exist in: %s", sitePackagesPath)
+                }</span>
+                <span class="cov0" title="0">return "", err</span>
+        }
+        <span class="cov8" title="1">if !fileInfo.IsDir() </span><span class="cov0" title="0">{
+                return "", fmt.Errorf("found site-packages is not a directory: %s", sitePackagesPath)
+        }</span>
+        <span class="cov8" title="1">return sitePackagesPath, nil</span>
+}
+
+// findPythonDirectory searches for a directory that matches "python3.*" inside the given libPath.
+func findPythonDirectory(libPath string) (string, error) <span class="cov8" title="1">{
+        var pythonDir string
+        found := false
+        filepath.Walk(libPath, func(path string, info os.FileInfo, err error) error </span><span class="cov8" title="1">{
+                if err != nil </span><span class="cov8" title="1">{
+                        return err
+                }</span>
+                <span class="cov8" title="1">if !info.IsDir() || found </span><span class="cov0" title="0">{
+                        return nil
+                }</span>
+                <span class="cov8" title="1">matched, _ := regexp.MatchString(`python3\..*`, info.Name())
+                if matched </span><span class="cov8" title="1">{
+                        pythonDir = info.Name()
+                        found = true
+                        // Use an error to stop walking the directory tree
+                        return errors.New("python directory found")
+                }</span>
+                <span class="cov8" title="1">return nil</span>
+        })
+        <span class="cov8" title="1">if !found || pythonDir == "" </span><span class="cov8" title="1">{
+                return "", errors.New("unable to find a python3.* directory in the venv")
+        }</span>
+        <span class="cov8" title="1">return pythonDir, nil</span>
+}
+
+// Wsgi stores a reference to a Python Wsgi application
+type Wsgi struct {
+        app          *C.WsgiApp
+        wsgi_pattern string
+}
+
+var wsgiapp_cache map[string]*Wsgi = map[string]*Wsgi{}
+
+// NewWsgi imports a WSGI app
+func NewWsgi(wsgi_pattern string, venv_path string) (*Wsgi, error) <span class="cov0" title="0">{
+        wsgi_lock.Lock()
+        defer wsgi_lock.Unlock()
+
+        if app, ok := wsgiapp_cache[wsgi_pattern]; ok </span><span class="cov0" title="0">{
+                return app, nil
+        }</span>
+
+        <span class="cov0" title="0">module_app := strings.Split(wsgi_pattern, ":")
+        if len(module_app) != 2 </span><span class="cov0" title="0">{
+                return nil, errors.New("expected pattern $(MODULE_NAME):$(VARIABLE_NAME)")
+        }</span>
+        <span class="cov0" title="0">module_name := C.CString(module_app[0])
+        defer C.free(unsafe.Pointer(module_name))
+        app_name := C.CString(module_app[1])
+        defer C.free(unsafe.Pointer(app_name))
+
+        var packages_path *C.char = nil
+        if venv_path != "" </span><span class="cov0" title="0">{
+                sitePackagesPath, err := findSitePackagesInVenv(venv_path)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+                <span class="cov0" title="0">packages_path = C.CString(sitePackagesPath)
+                defer C.free(unsafe.Pointer(packages_path))</span>
+        }
+
+        <span class="cov0" title="0">runtime.LockOSThread()
+        defer runtime.UnlockOSThread()
+        app := C.WsgiApp_import(module_name, app_name, packages_path)
+        if app == nil </span><span class="cov0" title="0">{
+                return nil, errors.New("failed to import module")
+        }</span>
+
+        <span class="cov0" title="0">result := &amp;Wsgi{app, wsgi_pattern}
+        wsgiapp_cache[wsgi_pattern] = result
+        return result, nil</span>
+}
+
+// Cleanup deallocates CGO resources used by Wsgi app
+func (m *Wsgi) Cleanup() error <span class="cov0" title="0">{
+        if m.app != nil </span><span class="cov0" title="0">{
+                wsgi_lock.Lock()
+                if _, ok := wsgiapp_cache[m.wsgi_pattern]; !ok </span><span class="cov0" title="0">{
+                        wsgi_lock.Unlock()
+                        return nil
+                }</span>
+                <span class="cov0" title="0">delete(wsgiapp_cache, m.wsgi_pattern)
+                wsgi_lock.Unlock()
+
+                runtime.LockOSThread()
+                defer runtime.UnlockOSThread()
+                C.WsgiApp_cleanup(m.app)</span>
+        }
+        <span class="cov0" title="0">return nil</span>
+}
+
+// from golang cgi
+func upperCaseAndUnderscore(r rune) rune <span class="cov0" title="0">{
+        switch </span>{
+        case r &gt;= 'a' &amp;&amp; r &lt;= 'z':<span class="cov0" title="0">
+                return r - ('a' - 'A')</span>
+        case r == '-':<span class="cov0" title="0">
+                return '_'</span>
+        case r == '=':<span class="cov0" title="0">
+                return '_'</span>
+        }
+        <span class="cov0" title="0">return r</span>
+}
+
+// HandleRequest passes request down to Python Wsgi app and writes responses and headers.
+func (m *Wsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov0" title="0">{
+        ctx := r.Context()
+        srvAddr := ctx.Value(http.LocalAddrContextKey).(net.Addr)
+        _, port, _ := net.SplitHostPort(srvAddr.String())
+        host, _, _ := net.SplitHostPort(r.Host)
+        if host == "" </span><span class="cov0" title="0">{
+                // net.SplitHostPort returns error and an empty host when port is missing
+                host = r.Host
+        }</span>
+        <span class="cov0" title="0">extra_headers := map[string]string{
+                "SERVER_NAME":     host,
+                "SERVER_PORT":     port,
+                "SERVER_PROTOCOL": r.Proto,
+                "X_FROM":          "caddy-snake",
+                "REQUEST_METHOD":  r.Method,
+                "SCRIPT_NAME":     "",
+                "PATH_INFO":       r.URL.Path,
+                "QUERY_STRING":    r.URL.RawQuery,
+                "CONTENT_TYPE":    r.Header.Get("Content-type"),
+                "CONTENT_LENGTH":  r.Header.Get("Content-length"),
+                "wsgi.url_scheme": strings.ToLower(strings.Split(r.Proto, "/")[0]),
+        }
+        headers_length := len(r.Header)
+        if _, ok := r.Header[textproto.CanonicalMIMEHeaderKey("Proxy")]; ok </span><span class="cov0" title="0">{
+                headers_length -= 1
+        }</span>
+        <span class="cov0" title="0">if _, ok := r.Header[textproto.CanonicalMIMEHeaderKey("Content-Type")]; ok </span><span class="cov0" title="0">{
+                headers_length -= 1
+        }</span>
+        <span class="cov0" title="0">if _, ok := r.Header[textproto.CanonicalMIMEHeaderKey("Content-Length")]; ok </span><span class="cov0" title="0">{
+                headers_length -= 1
+        }</span>
+        <span class="cov0" title="0">rh := C.MapKeyVal_new(C.size_t(headers_length + len(extra_headers)))
+        defer C.free(unsafe.Pointer(rh))
+        defer C.free(unsafe.Pointer(rh.keys))
+        defer C.free(unsafe.Pointer(rh.values))
+        i := 0
+        size_of_char_pointer := unsafe.Sizeof(rh.keys)
+        base_headers := uintptr(unsafe.Pointer(rh.keys))
+        base_values := uintptr(unsafe.Pointer(rh.values))
+        for k, items := range r.Header </span><span class="cov0" title="0">{
+                key := strings.Map(upperCaseAndUnderscore, k)
+                if key == "PROXY" </span><span class="cov0" title="0">{
+                        // golang cgi issue 16405
+                        continue</span>
+                }
+                // Content type and length already defined in extra_headers
+                <span class="cov0" title="0">if key == "CONTENT_TYPE" </span><span class="cov0" title="0">{
+                        continue</span>
+                }
+                <span class="cov0" title="0">if key == "CONTENT_LENGTH" </span><span class="cov0" title="0">{
+                        continue</span>
+                }
+
+                <span class="cov0" title="0">joinStr := ", "
+                if k == "COOKIE" </span><span class="cov0" title="0">{
+                        joinStr = "; "
+                }</span>
+
+                <span class="cov0" title="0">key_str := C.CString("HTTP_" + key)
+                defer C.free(unsafe.Pointer(key_str))
+                value_str := C.CString(strings.Join(items, joinStr))
+                defer C.free(unsafe.Pointer(value_str))
+                *(**C.char)(unsafe.Pointer(base_headers + uintptr(i)*size_of_char_pointer)) = key_str
+                *(**C.char)(unsafe.Pointer(base_values + uintptr(i)*size_of_char_pointer)) = value_str
+                i++</span>
+        }
+        <span class="cov0" title="0">for k, v := range extra_headers </span><span class="cov0" title="0">{
+                key_str := C.CString(k)
+                defer C.free(unsafe.Pointer(key_str))
+                value_str := C.CString(v)
+                defer C.free(unsafe.Pointer(value_str))
+                *(**C.char)(unsafe.Pointer(base_headers + uintptr(i)*size_of_char_pointer)) = key_str
+                *(**C.char)(unsafe.Pointer(base_values + uintptr(i)*size_of_char_pointer)) = value_str
+                i++
+        }</span>
+
+        <span class="cov0" title="0">body, err := io.ReadAll(r.Body)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov0" title="0">body_str := C.CString(string(body))
+        defer C.free(unsafe.Pointer(body_str))
+
+        ch := make(chan WsgiRequestHandler)
+        wsgi_lock.Lock()
+        wsgi_request_counter++
+        request_id := wsgi_request_counter
+        wsgi_handlers[request_id] = ch
+        wsgi_lock.Unlock()
+
+        runtime.LockOSThread()
+        C.WsgiApp_handle_request(m.app, C.int64_t(request_id), rh, body_str)
+        runtime.UnlockOSThread()
+
+        h := &lt;-ch
+
+        if h.headers != nil </span><span class="cov0" title="0">{
+                defer C.free(unsafe.Pointer(h.headers))
+                defer C.free(unsafe.Pointer(h.headers.keys))
+                defer C.free(unsafe.Pointer(h.headers.values))
+
+                for i := 0; i &lt; int(h.headers.count); i++ </span><span class="cov0" title="0">{
+                        header_name_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(h.headers.keys)) + uintptr(i)*size_of_char_pointer)
+                        header_value_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(h.headers.values)) + uintptr(i)*size_of_char_pointer)
+                        header_name := *(**C.char)(header_name_ptr)
+                        defer C.free(unsafe.Pointer(header_name))
+                        header_value := *(**C.char)(header_value_ptr)
+                        defer C.free(unsafe.Pointer(header_value))
+                        w.Header().Add(C.GoString(header_name), C.GoString(header_value))
+                }</span>
+        }
+
+        <span class="cov0" title="0">w.WriteHeader(int(h.status_code))
+
+        if h.body != nil </span><span class="cov0" title="0">{
+                defer C.free(unsafe.Pointer(h.body))
+                body_bytes := C.GoBytes(unsafe.Pointer(h.body), C.int(h.body_size))
+                w.Write(body_bytes)
+        }</span> else<span class="cov0" title="0"> if h.status_code == 500 </span><span class="cov0" title="0">{
+                w.Write([]byte("Interal Server Error"))
+        }</span>
+
+        <span class="cov0" title="0">return nil</span>
+}
+
+//export wsgi_write_response
+func wsgi_write_response(request_id C.int64_t, status_code C.int, headers *C.MapKeyVal, body *C.char, body_size C.size_t) <span class="cov0" title="0">{
+        wsgi_lock.Lock()
+        defer wsgi_lock.Unlock()
+        ch := wsgi_handlers[int64(request_id)]
+        ch &lt;- WsgiRequestHandler{
+                status_code: status_code,
+                body:        body,
+                body_size:   body_size,
+                headers:     headers,
+        }
+        delete(wsgi_handlers, int64(request_id))
+}</span>
+
+// ASGI: Implementation
+
+// Asgi stores a reference to a Python Asgi application
+type Asgi struct {
+        app          *C.AsgiApp
+        asgi_pattern string
+}
+
+var asgiapp_cache map[string]*Asgi = map[string]*Asgi{}
+
+// NewAsgi imports a Python ASGI app
+func NewAsgi(asgi_pattern string, venv_path string, lifespan bool) (*Asgi, error) <span class="cov0" title="0">{
+        asgi_lock.Lock()
+        defer asgi_lock.Unlock()
+
+        if app, ok := asgiapp_cache[asgi_pattern]; ok </span><span class="cov0" title="0">{
+                return app, nil
+        }</span>
+
+        <span class="cov0" title="0">module_app := strings.Split(asgi_pattern, ":")
+        if len(module_app) != 2 </span><span class="cov0" title="0">{
+                return nil, errors.New("expected pattern $(MODULE_NAME):$(VARIABLE_NAME)")
+        }</span>
+        <span class="cov0" title="0">module_name := C.CString(module_app[0])
+        defer C.free(unsafe.Pointer(module_name))
+        app_name := C.CString(module_app[1])
+        defer C.free(unsafe.Pointer(app_name))
+
+        var packages_path *C.char = nil
+        if venv_path != "" </span><span class="cov0" title="0">{
+                sitePackagesPath, err := findSitePackagesInVenv(venv_path)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+                <span class="cov0" title="0">packages_path = C.CString(sitePackagesPath)
+                defer C.free(unsafe.Pointer(packages_path))</span>
+        }
+
+        <span class="cov0" title="0">runtime.LockOSThread()
+        defer runtime.UnlockOSThread()
+        app := C.AsgiApp_import(module_name, app_name, packages_path)
+        if app == nil </span><span class="cov0" title="0">{
+                return nil, errors.New("failed to import module")
+        }</span>
+
+        <span class="cov0" title="0">var err error
+
+        if lifespan </span><span class="cov0" title="0">{
+                status := C.AsgiApp_lifespan_startup(app)
+                if uint8(status) == 0 </span><span class="cov0" title="0">{
+                        err = errors.New("startup failed")
+                }</span>
+        }
+
+        <span class="cov0" title="0">result := &amp;Asgi{app, asgi_pattern}
+        asgiapp_cache[asgi_pattern] = result
+        return result, err</span>
+}
+
+// Cleanup deallocates CGO resources used by Asgi app
+func (m *Asgi) Cleanup() (err error) <span class="cov0" title="0">{
+        if m != nil &amp;&amp; m.app != nil </span><span class="cov0" title="0">{
+                asgi_lock.Lock()
+                if _, ok := asgiapp_cache[m.asgi_pattern]; !ok </span><span class="cov0" title="0">{
+                        asgi_lock.Unlock()
+                        return
+                }</span>
+                <span class="cov0" title="0">delete(asgiapp_cache, m.asgi_pattern)
+                asgi_lock.Unlock()
+
+                runtime.LockOSThread()
+                defer runtime.UnlockOSThread()
+
+                status := C.AsgiApp_lifespan_shutdown(m.app)
+                if uint8(status) == 0 </span><span class="cov0" title="0">{
+                        err = errors.New("shutdown failure")
+                }</span>
+
+                <span class="cov0" title="0">C.AsgiApp_cleanup(m.app)</span>
+        }
+        <span class="cov0" title="0">return</span>
+}
+
+type WebsocketState uint8
+
+const (
+        WS_STARTING WebsocketState = iota + 2
+        WS_CONNECTED
+        WS_DISCONNECTED
+)
+
+type WsMessage struct {
+        mt      int
+        message []byte
+}
+
+// AsgiRequestHandler stores pointers to the request and the response writer
+type AsgiRequestHandler struct {
+        event                     *C.AsgiEvent
+        w                         http.ResponseWriter
+        r                         *http.Request
+        completed_body            bool
+        completed_response        bool
+        accumulated_response_size int
+        done                      chan error
+
+        operations chan AsgiOperations
+
+        is_websocket    bool
+        websocket_state WebsocketState
+        websocket_conn  *websocket.Conn
+}
+
+// AsgiOperations stores operations that should be executed in the background
+type AsgiOperations struct {
+        stop bool
+        op   func()
+}
+
+func (h *AsgiRequestHandler) consume() <span class="cov0" title="0">{
+        for </span><span class="cov0" title="0">{
+                o := &lt;-h.operations
+                if o.op != nil </span><span class="cov0" title="0">{
+                        o.op()
+                }</span>
+                <span class="cov0" title="0">if o.stop </span><span class="cov0" title="0">{
+                        if h.event != nil </span><span class="cov0" title="0">{
+                                runtime.LockOSThread()
+                                C.AsgiEvent_cleanup(h.event)
+                                runtime.UnlockOSThread()
+                        }</span>
+                        <span class="cov0" title="0">close(h.operations)
+                        break</span>
+                }
+        }
+}
+
+// NewAsgiRequestHandler initializes handler and starts queue that consumes operations
+// in the background.
+func NewAsgiRequestHandler(w http.ResponseWriter, r *http.Request) *AsgiRequestHandler <span class="cov0" title="0">{
+        h := &amp;AsgiRequestHandler{
+                w:    w,
+                r:    r,
+                done: make(chan error, 2),
+
+                operations: make(chan AsgiOperations, 16),
+        }
+        go h.consume()
+        return h
+}</span>
+
+var asgi_lock sync.RWMutex = sync.RWMutex{}
+var asgi_request_counter uint64 = 0
+var asgi_handlers map[uint64]*AsgiRequestHandler = map[uint64]*AsgiRequestHandler{}
+var upgrader = websocket.Upgrader{} // use default options
+
+// HandleRequest passes request down to Python ASGI app and writes responses and headers.
+func (m *Asgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov0" title="0">{
+        ctx := r.Context()
+        srvAddr := ctx.Value(http.LocalAddrContextKey).(net.Addr)
+        _, server_port_string, _ := net.SplitHostPort(srvAddr.String())
+        server_port, _ := strconv.Atoi(server_port_string)
+        server_host, _, _ := net.SplitHostPort(r.Host)
+        if server_host == "" </span><span class="cov0" title="0">{
+                // net.SplitHostPort returns error and an empty host when port is missing
+                server_host = r.Host
+        }</span>
+        <span class="cov0" title="0">server_host_str := C.CString(server_host)
+        defer C.free(unsafe.Pointer(server_host_str))
+        client_host, client_port_string, _ := net.SplitHostPort(r.RemoteAddr)
+        client_port, _ := strconv.Atoi(client_port_string)
+        client_host_str := C.CString(client_host)
+        defer C.free(unsafe.Pointer(client_host_str))
+
+        contains_connection_upgrade := false
+        for _, v := range r.Header.Values("connection") </span><span class="cov0" title="0">{
+                if strings.Contains(strings.ToLower(v), "upgrade") </span><span class="cov0" title="0">{
+                        contains_connection_upgrade = true
+                        break</span>
+                }
+        }
+        <span class="cov0" title="0">contains_upgrade_websockets := false
+        for _, v := range r.Header.Values("upgrade") </span><span class="cov0" title="0">{
+                if strings.Contains(strings.ToLower(v), "websocket") </span><span class="cov0" title="0">{
+                        contains_upgrade_websockets = true
+                        break</span>
+                }
+        }
+        <span class="cov0" title="0">is_websocket := contains_connection_upgrade &amp;&amp; contains_upgrade_websockets &amp;&amp; r.Method == "GET"
+
+        decodedPath, err := url.PathUnescape(r.URL.Path)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov0" title="0">var conn_type, scheme string
+        if is_websocket </span><span class="cov0" title="0">{
+                conn_type = "websocket"
+                scheme = "ws"
+                if r.TLS != nil </span><span class="cov0" title="0">{
+                        scheme = "wss"
+                }</span>
+        } else<span class="cov0" title="0"> {
+                conn_type = "http"
+                scheme = "http"
+                if r.TLS != nil </span><span class="cov0" title="0">{
+                        scheme = "https"
+                }</span>
+        }
+        <span class="cov0" title="0">scope_map := map[string]string{
+                "type":         conn_type,
+                "http_version": fmt.Sprintf("%d.%d", r.ProtoMajor, r.ProtoMinor),
+                "method":       r.Method,
+                "scheme":       scheme,
+                "path":         decodedPath,
+                "raw_path":     r.URL.EscapedPath(),
+                "query_string": r.URL.RawQuery,
+                "root_path":    "",
+        }
+        scope := C.MapKeyVal_new(C.size_t(len(scope_map)))
+        defer C.free(unsafe.Pointer(scope))
+        defer C.free(unsafe.Pointer(scope.keys))
+        defer C.free(unsafe.Pointer(scope.values))
+        scope_count := 0
+        base_of_keys := uintptr(unsafe.Pointer(scope.keys))
+        base_of_values := uintptr(unsafe.Pointer(scope.values))
+        size_of_pointer := unsafe.Sizeof(scope.keys)
+        for k, v := range scope_map </span><span class="cov0" title="0">{
+                key_str := C.CString(k)
+                defer C.free(unsafe.Pointer(key_str))
+                value_str := C.CString(v)
+                defer C.free(unsafe.Pointer(value_str))
+                *(**C.char)(unsafe.Pointer(base_of_keys + uintptr(scope_count)*size_of_pointer)) = key_str
+                *(**C.char)(unsafe.Pointer(base_of_values + uintptr(scope_count)*size_of_pointer)) = value_str
+                scope_count++
+        }</span>
+
+        <span class="cov0" title="0">request_headers := C.MapKeyVal_new(C.size_t(len(r.Header)))
+        defer C.free(unsafe.Pointer(request_headers))
+        defer C.free(unsafe.Pointer(request_headers.keys))
+        defer C.free(unsafe.Pointer(request_headers.values))
+        header_count := 0
+        base_of_keys = uintptr(unsafe.Pointer(request_headers.keys))
+        base_of_values = uintptr(unsafe.Pointer(request_headers.values))
+        for k, items := range r.Header </span><span class="cov0" title="0">{
+                if k == "Proxy" </span><span class="cov0" title="0">{
+                        // golang cgi issue 16405
+                        continue</span>
+                }
+
+                <span class="cov0" title="0">joinStr := ", "
+                if k == "Cookie" </span><span class="cov0" title="0">{
+                        joinStr = "; "
+                }</span>
+
+                <span class="cov0" title="0">key_str := C.CString(strings.ToLower(k))
+                defer C.free(unsafe.Pointer(key_str))
+                value_str := C.CString(strings.Join(items, joinStr))
+                defer C.free(unsafe.Pointer(value_str))
+                *(**C.char)(unsafe.Pointer(base_of_keys + uintptr(header_count)*size_of_pointer)) = key_str
+                *(**C.char)(unsafe.Pointer(base_of_values + uintptr(header_count)*size_of_pointer)) = value_str
+                header_count++</span>
+        }
+
+        <span class="cov0" title="0">arh := NewAsgiRequestHandler(w, r)
+        arh.is_websocket = is_websocket
+
+        asgi_lock.Lock()
+        asgi_request_counter++
+        request_id := asgi_request_counter
+        asgi_handlers[request_id] = arh
+        asgi_lock.Unlock()
+        defer func() </span><span class="cov0" title="0">{
+                arh.completed_response = true
+                arh.operations &lt;- AsgiOperations{stop: true}
+                asgi_lock.Lock()
+                delete(asgi_handlers, request_id)
+                asgi_lock.Unlock()
+        }</span>()
+
+        <span class="cov0" title="0">var subprotocols *C.char = nil
+        if is_websocket </span><span class="cov0" title="0">{
+                subprotocols = C.CString(r.Header.Get("sec-websocket-protocol"))
+                defer C.free(unsafe.Pointer(subprotocols))
+        }</span>
+
+        <span class="cov0" title="0">runtime.LockOSThread()
+        C.AsgiApp_handle_request(
+                m.app,
+                C.uint64_t(request_id),
+                scope,
+                request_headers,
+                client_host_str,
+                C.int(client_port),
+                server_host_str,
+                C.int(server_port),
+                subprotocols,
+        )
+        runtime.UnlockOSThread()
+
+        if err := &lt;-arh.done; err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        <span class="cov0" title="0">return nil</span>
+}
+
+//export asgi_receive_start
+func asgi_receive_start(request_id C.uint64_t, event *C.AsgiEvent) C.uint8_t <span class="cov0" title="0">{
+        asgi_lock.Lock()
+        defer asgi_lock.Unlock()
+        arh := asgi_handlers[uint64(request_id)]
+        if arh == nil || arh.completed_response </span><span class="cov0" title="0">{
+                return C.uint8_t(0)
+        }</span>
+
+        <span class="cov0" title="0">arh.event = event
+
+        if arh.is_websocket </span><span class="cov0" title="0">{
+                switch arh.websocket_state </span>{
+                case WS_STARTING:<span class="cov0" title="0">
+                        // TODO: this shouldn't happen, what do I do here?
+                        fmt.Println("SHOULD NOT SEE THIS - PLEASE REPORT")</span>
+                case WS_CONNECTED:<span class="cov0" title="0">
+                        go func() </span><span class="cov0" title="0">{
+                                mt, message, err := arh.websocket_conn.ReadMessage()
+                                if err != nil </span><span class="cov0" title="0">{
+                                        closeError, isClose := err.(*websocket.CloseError)
+                                        closeCode := 1005
+                                        if isClose </span><span class="cov0" title="0">{
+                                                closeCode = closeError.Code
+                                        }</span>
+                                        <span class="cov0" title="0">body_str := C.CString(fmt.Sprintf("%d", closeCode))
+                                        defer C.free(unsafe.Pointer(body_str))
+                                        arh.websocket_state = WS_DISCONNECTED
+                                        arh.websocket_conn.Close()
+                                        runtime.LockOSThread()
+                                        C.AsgiEvent_disconnect_websocket(event)
+                                        C.AsgiEvent_set_websocket(event, body_str, C.uint8_t(0), C.uint8_t(0))
+                                        runtime.UnlockOSThread()
+                                        arh.done &lt;- fmt.Errorf("websocket closed: %d", closeCode)
+                                        return</span>
+                                }
+                                <span class="cov0" title="0">body_str := C.CString(string(message))
+                                defer C.free(unsafe.Pointer(body_str))
+
+                                message_type := C.uint8_t(0)
+                                if mt == websocket.BinaryMessage </span><span class="cov0" title="0">{
+                                        message_type = C.uint8_t(1)
+                                }</span>
+
+                                <span class="cov0" title="0">runtime.LockOSThread()
+                                C.AsgiEvent_set_websocket(event, body_str, message_type, C.uint8_t(0))
+                                runtime.UnlockOSThread()</span>
+                        }()
+                case WS_DISCONNECTED:<span class="cov0" title="0">
+                        go func() </span><span class="cov0" title="0">{
+                                runtime.LockOSThread()
+                                C.AsgiEvent_disconnect_websocket(event)
+                                C.AsgiEvent_set(event, nil, C.uint8_t(0), C.uint8_t(0))
+                                runtime.UnlockOSThread()
+                                arh.done &lt;- errors.New("websocket closed - receive start")
+                        }</span>()
+                default:<span class="cov0" title="0">
+                        arh.websocket_state = WS_STARTING
+                        runtime.LockOSThread()
+                        C.AsgiEvent_connect_websocket(event)
+                        C.AsgiEvent_set(event, nil, C.uint8_t(0), C.uint8_t(0))
+                        runtime.UnlockOSThread()</span>
+                }
+                <span class="cov0" title="0">return C.uint8_t(1)</span>
+        }
+
+        <span class="cov0" title="0">arh.operations &lt;- AsgiOperations{op: func() </span><span class="cov0" title="0">{
+                var body_str *C.char
+                var more_body C.uint8_t
+                if !arh.completed_body </span><span class="cov0" title="0">{
+                        buffer := make([]byte, 1&lt;&lt;16)
+                        _, err := arh.r.Body.Read(buffer)
+                        if err != nil &amp;&amp; err != io.EOF </span><span class="cov0" title="0">{
+                                arh.done &lt;- err
+                                return
+                        }</span>
+                        <span class="cov0" title="0">arh.completed_body = (err == io.EOF)
+                        body_str = C.CString(string(buffer))
+                        defer C.free(unsafe.Pointer(body_str))</span>
+                }
+
+                <span class="cov0" title="0">if arh.completed_body </span><span class="cov0" title="0">{
+                        more_body = C.uint8_t(0)
+                }</span> else<span class="cov0" title="0"> {
+                        more_body = C.uint8_t(1)
+                }</span>
+
+                <span class="cov0" title="0">runtime.LockOSThread()
+                C.AsgiEvent_set(event, body_str, more_body, C.uint8_t(0))
+                runtime.UnlockOSThread()</span>
+        }}
+
+        <span class="cov0" title="0">return C.uint8_t(1)</span>
+}
+
+//export asgi_set_headers
+func asgi_set_headers(request_id C.uint64_t, status_code C.int, headers *C.MapKeyVal, event *C.AsgiEvent) <span class="cov0" title="0">{
+        asgi_lock.Lock()
+        defer asgi_lock.Unlock()
+        arh := asgi_handlers[uint64(request_id)]
+
+        arh.event = event
+
+        if arh.is_websocket </span><span class="cov0" title="0">{
+                ws_headers := arh.w.Header().Clone()
+                if headers != nil </span><span class="cov0" title="0">{
+                        size_of_pointer := unsafe.Sizeof(headers.keys)
+                        defer C.free(unsafe.Pointer(headers))
+                        defer C.free(unsafe.Pointer(headers.keys))
+                        defer C.free(unsafe.Pointer(headers.values))
+
+                        for i := 0; i &lt; int(headers.count); i++ </span><span class="cov0" title="0">{
+                                header_name_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(headers.keys)) + uintptr(i)*size_of_pointer)
+                                header_value_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(headers.values)) + uintptr(i)*size_of_pointer)
+                                header_name := *(**C.char)(header_name_ptr)
+                                defer C.free(unsafe.Pointer(header_name))
+                                header_value := *(**C.char)(header_value_ptr)
+                                defer C.free(unsafe.Pointer(header_value))
+                                ws_headers.Add(C.GoString(header_name), C.GoString(header_value))
+                        }</span>
+                }
+                <span class="cov0" title="0">switch arh.websocket_state </span>{
+                case WS_STARTING:<span class="cov0" title="0">
+                        ws_conn, err := upgrader.Upgrade(arh.w, arh.r, ws_headers)
+                        if err != nil </span><span class="cov0" title="0">{
+                                arh.websocket_state = WS_DISCONNECTED
+                                arh.websocket_conn.Close()
+                                runtime.LockOSThread()
+                                C.AsgiEvent_disconnect_websocket(event)
+                                C.AsgiEvent_set(event, nil, C.uint8_t(0), C.uint8_t(1))
+                                runtime.UnlockOSThread()
+                                return
+                        }</span>
+                        <span class="cov0" title="0">arh.websocket_state = WS_CONNECTED
+                        arh.websocket_conn = ws_conn
+
+                        runtime.LockOSThread()
+                        C.AsgiEvent_set(event, nil, C.uint8_t(0), C.uint8_t(1))
+                        runtime.UnlockOSThread()</span>
+                case WS_DISCONNECTED:<span class="cov0" title="0">
+                        runtime.LockOSThread()
+                        C.AsgiEvent_disconnect_websocket(event)
+                        C.AsgiEvent_set(event, nil, C.uint8_t(0), C.uint8_t(1))
+                        runtime.UnlockOSThread()</span>
+                }
+                <span class="cov0" title="0">return</span>
+        }
+
+        <span class="cov0" title="0">arh.operations &lt;- AsgiOperations{op: func() </span><span class="cov0" title="0">{
+                if headers != nil </span><span class="cov0" title="0">{
+                        size_of_pointer := unsafe.Sizeof(headers.keys)
+                        defer C.free(unsafe.Pointer(headers))
+                        defer C.free(unsafe.Pointer(headers.keys))
+                        defer C.free(unsafe.Pointer(headers.values))
+
+                        for i := 0; i &lt; int(headers.count); i++ </span><span class="cov0" title="0">{
+                                header_name_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(headers.keys)) + uintptr(i)*size_of_pointer)
+                                header_value_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(headers.values)) + uintptr(i)*size_of_pointer)
+                                header_name := *(**C.char)(header_name_ptr)
+                                defer C.free(unsafe.Pointer(header_name))
+                                header_value := *(**C.char)(header_value_ptr)
+                                defer C.free(unsafe.Pointer(header_value))
+                                arh.w.Header().Add(C.GoString(header_name), C.GoString(header_value))
+                        }</span>
+                }
+
+                <span class="cov0" title="0">arh.w.WriteHeader(int(status_code))
+
+                runtime.LockOSThread()
+                C.AsgiEvent_set(event, nil, C.uint8_t(0), C.uint8_t(1))
+                runtime.UnlockOSThread()</span>
+        }}
+}
+
+//export asgi_send_response
+func asgi_send_response(request_id C.uint64_t, body *C.char, body_len C.size_t, more_body C.uint8_t, event *C.AsgiEvent) <span class="cov0" title="0">{
+        asgi_lock.Lock()
+        defer asgi_lock.Unlock()
+        arh := asgi_handlers[uint64(request_id)]
+
+        arh.event = event
+
+        arh.operations &lt;- AsgiOperations{op: func() </span><span class="cov0" title="0">{
+                defer C.free(unsafe.Pointer(body))
+                body_bytes := C.GoBytes(unsafe.Pointer(body), C.int(body_len))
+                arh.accumulated_response_size += len(body_bytes)
+                _, err := arh.w.Write(body_bytes)
+                if f, ok := arh.w.(http.Flusher); ok </span><span class="cov0" title="0">{
+                        f.Flush()
+                }</span>
+                <span class="cov0" title="0">if err != nil </span><span class="cov0" title="0">{
+                        arh.done &lt;- err
+                }</span> else<span class="cov0" title="0"> if int(more_body) == 0 </span><span class="cov0" title="0">{
+                        arh.done &lt;- nil
+                }</span>
+
+                <span class="cov0" title="0">runtime.LockOSThread()
+                C.AsgiEvent_set(event, nil, C.uint8_t(0), C.uint8_t(1))
+                runtime.UnlockOSThread()</span>
+        }}
+}
+
+//export asgi_send_response_websocket
+func asgi_send_response_websocket(request_id C.uint64_t, body *C.char, body_len C.size_t, message_type C.uint8_t, event *C.AsgiEvent) <span class="cov0" title="0">{
+        asgi_lock.Lock()
+        defer asgi_lock.Unlock()
+        arh := asgi_handlers[uint64(request_id)]
+
+        arh.event = event
+
+        arh.operations &lt;- AsgiOperations{op: func() </span><span class="cov0" title="0">{
+                defer C.free(unsafe.Pointer(body))
+                var body_bytes []byte
+                var ws_message_type int
+                if message_type == C.uint8_t(0) </span><span class="cov0" title="0">{
+                        ws_message_type = websocket.TextMessage
+                        body_bytes = []byte(C.GoString(body))
+                }</span> else<span class="cov0" title="0"> {
+                        ws_message_type = websocket.BinaryMessage
+                        body_bytes = C.GoBytes(unsafe.Pointer(body), C.int(body_len))
+                }</span>
+                <span class="cov0" title="0">err := arh.websocket_conn.WriteMessage(ws_message_type, body_bytes)
+                if err != nil </span><span class="cov0" title="0">{
+                        arh.websocket_state = WS_DISCONNECTED
+                        arh.websocket_conn.Close()
+                        runtime.LockOSThread()
+                        C.AsgiEvent_disconnect_websocket(event)
+                        C.AsgiEvent_set(event, nil, C.uint8_t(0), C.uint8_t(1))
+                        runtime.UnlockOSThread()
+                        return
+                }</span>
+
+                <span class="cov0" title="0">runtime.LockOSThread()
+                C.AsgiEvent_set(event, nil, C.uint8_t(0), C.uint8_t(1))
+                runtime.UnlockOSThread()</span>
+        }}
+}
+
+//export asgi_cancel_request
+func asgi_cancel_request(request_id C.uint64_t) <span class="cov0" title="0">{
+        asgi_lock.Lock()
+        defer asgi_lock.Unlock()
+        arh, ok := asgi_handlers[uint64(request_id)]
+        if ok </span><span class="cov0" title="0">{
+                arh.done &lt;- errors.New("request cancelled")
+        }</span>
+}
+
+//export asgi_cancel_request_websocket
+func asgi_cancel_request_websocket(request_id C.uint64_t, reason *C.char, code C.int) <span class="cov0" title="0">{
+        asgi_lock.Lock()
+        defer asgi_lock.Unlock()
+        arh, ok := asgi_handlers[uint64(request_id)]
+        if ok </span><span class="cov0" title="0">{
+                var reasonText string
+                if reason != nil </span><span class="cov0" title="0">{
+                        defer C.free(unsafe.Pointer(reason))
+                        reasonText = C.GoString(reason)
+                }</span>
+                <span class="cov0" title="0">closeCode := int(code)
+                if arh.websocket_state == WS_STARTING </span><span class="cov0" title="0">{
+                        arh.w.WriteHeader(403)
+                        arh.done &lt;- fmt.Errorf("websocket closed: %d '%s'", closeCode, reasonText)
+                }</span> else<span class="cov0" title="0"> if arh.websocket_state == WS_CONNECTED </span><span class="cov0" title="0">{
+                        arh.websocket_state = WS_DISCONNECTED
+                        closeMessage := websocket.FormatCloseMessage(closeCode, reasonText)
+                        go func() </span><span class="cov0" title="0">{
+                                if arh.websocket_conn != nil </span><span class="cov0" title="0">{
+                                        arh.websocket_conn.WriteControl(websocket.CloseMessage, closeMessage, time.Now().Add(5*time.Second))
+                                        arh.websocket_conn.Close()
+                                        arh.done &lt;- fmt.Errorf("websocket closed: %d '%s'", closeCode, reasonText)
+                                }</span>
+                        }()
+                }
+        }
+}
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>
