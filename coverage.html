@@ -184,7 +184,9 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov0" title
                 if err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
-        }
+        } else<span class="cov0" title="0"> {
+                return errors.New("asgi or wsgi app needs to be specified")
+        }</span>
         <span class="cov0" title="0">return nil</span>
 }
 
