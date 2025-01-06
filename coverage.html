@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (5.9%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (5.6%)</option>
 				
 				</select>
 			</div>
@@ -116,6 +116,7 @@ type CaddySnake struct {
         ModuleWsgi string `json:"module_wsgi,omitempty"`
         ModuleAsgi string `json:"module_asgi,omitempty"`
         Lifespan   string `json:"lifespan,omitempty"`
+        WorkingDir string `json:"working_dir,omitempty"`
         VenvPath   string `json:"venv_path,omitempty"`
         logger     *zap.Logger
         app        AppServer
@@ -141,6 +142,10 @@ func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span clas
                                 case "lifespan":<span class="cov0" title="0">
                                         if !d.Args(&amp;f.Lifespan) || (f.Lifespan != "on" &amp;&amp; f.Lifespan != "off") </span><span class="cov0" title="0">{
                                                 return d.Errf("expected exactly one argument for lifespan: on|off")
+                                        }</span>
+                                case "working_dir":<span class="cov0" title="0">
+                                        if !d.Args(&amp;f.WorkingDir) </span><span class="cov0" title="0">{
+                                                return d.Errf("expected exactly one argument for working_dir")
                                         }</span>
                                 case "venv":<span class="cov0" title="0">
                                         if !d.Args(&amp;f.VenvPath) </span><span class="cov0" title="0">{
@@ -169,21 +174,22 @@ func (CaddySnake) CaddyModule() caddy.ModuleInfo <span class="cov8" title="1">{
 func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov0" title="0">{
         f.logger = ctx.Logger(f)
         if f.ModuleWsgi != "" </span><span class="cov0" title="0">{
-                w, err := NewWsgi(f.ModuleWsgi, f.VenvPath)
+                w, err := NewWsgi(f.ModuleWsgi, f.WorkingDir, f.VenvPath)
                 if err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
                 <span class="cov0" title="0">if f.Lifespan != "" </span><span class="cov0" title="0">{
                         f.logger.Warn("lifespan is only used in ASGI mode", zap.String("lifespan", f.Lifespan))
                 }</span>
-                <span class="cov0" title="0">f.logger.Info("imported wsgi app", zap.String("module_wsgi", f.ModuleWsgi), zap.String("venv_path", f.VenvPath))
+                <span class="cov0" title="0">f.logger.Info("imported wsgi app", zap.String("module_wsgi", f.ModuleWsgi), zap.String("working_dir", f.WorkingDir), zap.String("venv_path", f.VenvPath))
                 f.app = w</span>
         } else<span class="cov0" title="0"> if f.ModuleAsgi != "" </span><span class="cov0" title="0">{
                 var err error
-                f.app, err = NewAsgi(f.ModuleAsgi, f.VenvPath, f.Lifespan == "on")
+                f.app, err = NewAsgi(f.ModuleAsgi, f.WorkingDir, f.VenvPath, f.Lifespan == "on")
                 if err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
+                <span class="cov0" title="0">f.logger.Info("imported asgi app", zap.String("module_asgi", f.ModuleAsgi), zap.String("working_dir", f.WorkingDir), zap.String("venv_path", f.VenvPath))</span>
         } else<span class="cov0" title="0"> {
                 return errors.New("asgi or wsgi app needs to be specified")
         }</span>
@@ -271,6 +277,25 @@ func findSitePackagesInVenv(venvPath string) (string, error) <span class="cov8" 
         <span class="cov8" title="1">return sitePackagesPath, nil</span>
 }
 
+// findWorkingDirectory checks if the directory exists and returns the absolute path
+func findWorkingDirectory(working_dir string) (string, error) <span class="cov0" title="0">{
+        working_dir_abs, err := filepath.Abs(working_dir)
+        if err != nil </span><span class="cov0" title="0">{
+                return "", err
+        }</span>
+        <span class="cov0" title="0">fileInfo, err := os.Stat(working_dir_abs)
+        if err != nil </span><span class="cov0" title="0">{
+                if os.IsNotExist(err) </span><span class="cov0" title="0">{
+                        return "", fmt.Errorf("working_dir directory does not exist in: %s", working_dir_abs)
+                }</span>
+                <span class="cov0" title="0">return "", err</span>
+        }
+        <span class="cov0" title="0">if !fileInfo.IsDir() </span><span class="cov0" title="0">{
+                return "", fmt.Errorf("working_dir is not a directory: %s", working_dir_abs)
+        }</span>
+        <span class="cov0" title="0">return working_dir_abs, nil</span>
+}
+
 // findPythonDirectory searches for a directory that matches "python3.*" inside the given libPath.
 func findPythonDirectory(libPath string) (string, error) <span class="cov8" title="1">{
         var pythonDir string
@@ -306,7 +331,7 @@ type Wsgi struct {
 var wsgiapp_cache map[string]*Wsgi = map[string]*Wsgi{}
 
 // NewWsgi imports a WSGI app
-func NewWsgi(wsgi_pattern string, venv_path string) (*Wsgi, error) <span class="cov0" title="0">{
+func NewWsgi(wsgi_pattern, working_dir, venv_path string) (*Wsgi, error) <span class="cov0" title="0">{
         wsgi_lock.Lock()
         defer wsgi_lock.Unlock()
 
@@ -333,9 +358,19 @@ func NewWsgi(wsgi_pattern string, venv_path string) (*Wsgi, error) <span class="
                 defer C.free(unsafe.Pointer(packages_path))</span>
         }
 
+        <span class="cov0" title="0">var working_dir_path *C.char = nil
+        if working_dir != "" </span><span class="cov0" title="0">{
+                working_dir_abs, err := findWorkingDirectory(working_dir)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+                <span class="cov0" title="0">working_dir_path = C.CString(working_dir_abs)
+                defer C.free(unsafe.Pointer(working_dir_path))</span>
+        }
+
         <span class="cov0" title="0">runtime.LockOSThread()
         defer runtime.UnlockOSThread()
-        app := C.WsgiApp_import(module_name, app_name, packages_path)
+        app := C.WsgiApp_import(module_name, app_name, working_dir_path, packages_path)
         if app == nil </span><span class="cov0" title="0">{
                 return nil, errors.New("failed to import module")
         }</span>
@@ -528,7 +563,7 @@ type Asgi struct {
 var asgiapp_cache map[string]*Asgi = map[string]*Asgi{}
 
 // NewAsgi imports a Python ASGI app
-func NewAsgi(asgi_pattern string, venv_path string, lifespan bool) (*Asgi, error) <span class="cov0" title="0">{
+func NewAsgi(asgi_pattern, working_dir, venv_path string, lifespan bool) (*Asgi, error) <span class="cov0" title="0">{
         asgi_lock.Lock()
         defer asgi_lock.Unlock()
 
@@ -555,9 +590,19 @@ func NewAsgi(asgi_pattern string, venv_path string, lifespan bool) (*Asgi, error
                 defer C.free(unsafe.Pointer(packages_path))</span>
         }
 
+        <span class="cov0" title="0">var working_dir_path *C.char = nil
+        if working_dir != "" </span><span class="cov0" title="0">{
+                working_dir_abs, err := findWorkingDirectory(working_dir)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+                <span class="cov0" title="0">working_dir_path = C.CString(working_dir_abs)
+                defer C.free(unsafe.Pointer(working_dir_path))</span>
+        }
+
         <span class="cov0" title="0">runtime.LockOSThread()
         defer runtime.UnlockOSThread()
-        app := C.AsgiApp_import(module_name, app_name, packages_path)
+        app := C.AsgiApp_import(module_name, app_name, working_dir_path, packages_path)
         if app == nil </span><span class="cov0" title="0">{
                 return nil, errors.New("failed to import module")
         }</span>
