@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (5.6%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (5.7%)</option>
 				
 				</select>
 			</div>
@@ -104,6 +104,38 @@ import (
 
 //go:embed caddysnake.py
 var caddysnake_py string
+
+var SIZE_OF_CHAR_POINTER = unsafe.Sizeof((*C.char)(nil))
+
+// MapKeyVal wraps the same structure defined in the C layer
+type MapKeyVal struct {
+        m            *C.MapKeyVal
+        base_headers uintptr
+        base_values  uintptr
+}
+
+func NewMapKeyVal(count int) *MapKeyVal <span class="cov0" title="0">{
+        m := C.MapKeyVal_new(C.size_t(count))
+        return &amp;MapKeyVal{
+                m:            m,
+                base_headers: uintptr(unsafe.Pointer(m.keys)),
+                base_values:  uintptr(unsafe.Pointer(m.values)),
+        }
+}</span>
+
+func (m *MapKeyVal) Cleanup() <span class="cov0" title="0">{
+        if m.m != nil </span><span class="cov0" title="0">{
+                C.MapKeyVal_free(m.m, m.m.count)
+        }</span>
+}
+
+func (m *MapKeyVal) Set(k, v string, pos int) <span class="cov0" title="0">{
+        if pos &lt; 0 || pos &gt; int(m.m.count) </span><span class="cov0" title="0">{
+                panic("Expected pos to be within limits")</span>
+        }
+        <span class="cov0" title="0">*(**C.char)(unsafe.Pointer(m.base_headers + uintptr(pos)*SIZE_OF_CHAR_POINTER)) = C.CString(k)
+        *(**C.char)(unsafe.Pointer(m.base_values + uintptr(pos)*SIZE_OF_CHAR_POINTER)) = C.CString(v)</span>
+}
 
 // AppServer defines the interface to interacting with a WSGI or ASGI server
 type AppServer interface {
@@ -444,14 +476,9 @@ func (m *Wsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
         <span class="cov0" title="0">if _, ok := r.Header[textproto.CanonicalMIMEHeaderKey("Content-Length")]; ok </span><span class="cov0" title="0">{
                 headers_length -= 1
         }</span>
-        <span class="cov0" title="0">rh := C.MapKeyVal_new(C.size_t(headers_length + len(extra_headers)))
-        defer C.free(unsafe.Pointer(rh))
-        defer C.free(unsafe.Pointer(rh.keys))
-        defer C.free(unsafe.Pointer(rh.values))
+        <span class="cov0" title="0">rh := NewMapKeyVal(headers_length + len(extra_headers))
+        defer rh.Cleanup()
         i := 0
-        size_of_char_pointer := unsafe.Sizeof(rh.keys)
-        base_headers := uintptr(unsafe.Pointer(rh.keys))
-        base_values := uintptr(unsafe.Pointer(rh.values))
         for k, items := range r.Header </span><span class="cov0" title="0">{
                 key := strings.Map(upperCaseAndUnderscore, k)
                 if key == "PROXY" </span><span class="cov0" title="0">{
@@ -471,21 +498,11 @@ func (m *Wsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
                         joinStr = "; "
                 }</span>
 
-                <span class="cov0" title="0">key_str := C.CString("HTTP_" + key)
-                defer C.free(unsafe.Pointer(key_str))
-                value_str := C.CString(strings.Join(items, joinStr))
-                defer C.free(unsafe.Pointer(value_str))
-                *(**C.char)(unsafe.Pointer(base_headers + uintptr(i)*size_of_char_pointer)) = key_str
-                *(**C.char)(unsafe.Pointer(base_values + uintptr(i)*size_of_char_pointer)) = value_str
+                <span class="cov0" title="0">rh.Set("HTTP_"+key, strings.Join(items, joinStr), i)
                 i++</span>
         }
         <span class="cov0" title="0">for k, v := range extra_headers </span><span class="cov0" title="0">{
-                key_str := C.CString(k)
-                defer C.free(unsafe.Pointer(key_str))
-                value_str := C.CString(v)
-                defer C.free(unsafe.Pointer(value_str))
-                *(**C.char)(unsafe.Pointer(base_headers + uintptr(i)*size_of_char_pointer)) = key_str
-                *(**C.char)(unsafe.Pointer(base_values + uintptr(i)*size_of_char_pointer)) = value_str
+                rh.Set(k, v, i)
                 i++
         }</span>
 
@@ -504,7 +521,7 @@ func (m *Wsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
         wsgi_lock.Unlock()
 
         runtime.LockOSThread()
-        C.WsgiApp_handle_request(m.app, C.int64_t(request_id), rh, body_str)
+        C.WsgiApp_handle_request(m.app, C.int64_t(request_id), rh.m, body_str)
         runtime.UnlockOSThread()
 
         h := &lt;-ch
@@ -515,8 +532,8 @@ func (m *Wsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
                 defer C.free(unsafe.Pointer(h.headers.values))
 
                 for i := 0; i &lt; int(h.headers.count); i++ </span><span class="cov0" title="0">{
-                        header_name_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(h.headers.keys)) + uintptr(i)*size_of_char_pointer)
-                        header_value_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(h.headers.values)) + uintptr(i)*size_of_char_pointer)
+                        header_name_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(h.headers.keys)) + uintptr(i)*SIZE_OF_CHAR_POINTER)
+                        header_value_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(h.headers.values)) + uintptr(i)*SIZE_OF_CHAR_POINTER)
                         header_name := *(**C.char)(header_name_ptr)
                         defer C.free(unsafe.Pointer(header_name))
                         header_value := *(**C.char)(header_value_ptr)
