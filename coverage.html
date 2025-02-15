@@ -123,6 +123,14 @@ func NewMapKeyVal(count int) *MapKeyVal <span class="cov0" title="0">{
         }
 }</span>
 
+func NewMapKeyValFromSource(m *C.MapKeyVal) *MapKeyVal <span class="cov0" title="0">{
+        return &amp;MapKeyVal{
+                m:            m,
+                base_headers: uintptr(unsafe.Pointer(m.keys)),
+                base_values:  uintptr(unsafe.Pointer(m.values)),
+        }
+}</span>
+
 func (m *MapKeyVal) Cleanup() <span class="cov0" title="0">{
         if m.m != nil </span><span class="cov0" title="0">{
                 C.MapKeyVal_free(m.m, m.m.count)
@@ -135,6 +143,24 @@ func (m *MapKeyVal) Set(k, v string, pos int) <span class="cov0" title="0">{
         }
         <span class="cov0" title="0">*(**C.char)(unsafe.Pointer(m.base_headers + uintptr(pos)*SIZE_OF_CHAR_POINTER)) = C.CString(k)
         *(**C.char)(unsafe.Pointer(m.base_values + uintptr(pos)*SIZE_OF_CHAR_POINTER)) = C.CString(v)</span>
+}
+
+func (m *MapKeyVal) Get(pos int) (string, string) <span class="cov0" title="0">{
+        if pos &lt; 0 || pos &gt; int(m.m.count) </span><span class="cov0" title="0">{
+                panic("Expected pos to be within limits")</span>
+        }
+        <span class="cov0" title="0">header_name_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(m.m.keys)) + uintptr(pos)*SIZE_OF_CHAR_POINTER)
+        header_value_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(m.m.values)) + uintptr(pos)*SIZE_OF_CHAR_POINTER)
+        header_name := *(**C.char)(header_name_ptr)
+        header_value := *(**C.char)(header_value_ptr)
+        return C.GoString(header_name), C.GoString(header_value)</span>
+}
+
+func (m *MapKeyVal) Len() int <span class="cov0" title="0">{
+        if m.m == nil </span><span class="cov0" title="0">{
+                return 0
+        }</span>
+        <span class="cov0" title="0">return int(m.m.count)</span>
 }
 
 // AppServer defines the interface to interacting with a WSGI or ASGI server
@@ -525,22 +551,13 @@ func (m *Wsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
         runtime.UnlockOSThread()
 
         h := &lt;-ch
+        result_headers := NewMapKeyValFromSource(h.headers)
+        defer result_headers.Cleanup()
 
-        if h.headers != nil </span><span class="cov0" title="0">{
-                defer C.free(unsafe.Pointer(h.headers))
-                defer C.free(unsafe.Pointer(h.headers.keys))
-                defer C.free(unsafe.Pointer(h.headers.values))
-
-                for i := 0; i &lt; int(h.headers.count); i++ </span><span class="cov0" title="0">{
-                        header_name_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(h.headers.keys)) + uintptr(i)*SIZE_OF_CHAR_POINTER)
-                        header_value_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(h.headers.values)) + uintptr(i)*SIZE_OF_CHAR_POINTER)
-                        header_name := *(**C.char)(header_name_ptr)
-                        defer C.free(unsafe.Pointer(header_name))
-                        header_value := *(**C.char)(header_value_ptr)
-                        defer C.free(unsafe.Pointer(header_value))
-                        w.Header().Add(C.GoString(header_name), C.GoString(header_value))
-                }</span>
-        }
+        for i := 0; i &lt; result_headers.Len(); i++ </span><span class="cov0" title="0">{
+                k, v := result_headers.Get(i)
+                w.Header().Add(k, v)
+        }</span>
 
         <span class="cov0" title="0">w.WriteHeader(int(h.status_code))
 
