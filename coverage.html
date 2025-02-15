@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (5.7%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (5.6%)</option>
 				
 				</select>
 			</div>
@@ -551,13 +551,15 @@ func (m *Wsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
         runtime.UnlockOSThread()
 
         h := &lt;-ch
-        result_headers := NewMapKeyValFromSource(h.headers)
-        defer result_headers.Cleanup()
+        if h.headers != nil </span><span class="cov0" title="0">{
+                result_headers := NewMapKeyValFromSource(h.headers)
+                defer result_headers.Cleanup()
 
-        for i := 0; i &lt; result_headers.Len(); i++ </span><span class="cov0" title="0">{
-                k, v := result_headers.Get(i)
-                w.Header().Add(k, v)
-        }</span>
+                for i := 0; i &lt; result_headers.Len(); i++ </span><span class="cov0" title="0">{
+                        k, v := result_headers.Get(i)
+                        w.Header().Add(k, v)
+                }</span>
+        }
 
         <span class="cov0" title="0">w.WriteHeader(int(h.status_code))
 
