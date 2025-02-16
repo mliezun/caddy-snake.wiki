@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (5.6%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (6.0%)</option>
 				
 				</select>
 			</div>
@@ -817,31 +817,17 @@ func (m *Asgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
                 "query_string": r.URL.RawQuery,
                 "root_path":    "",
         }
-        scope := C.MapKeyVal_new(C.size_t(len(scope_map)))
-        defer C.free(unsafe.Pointer(scope))
-        defer C.free(unsafe.Pointer(scope.keys))
-        defer C.free(unsafe.Pointer(scope.values))
+        scope := NewMapKeyVal(len(scope_map))
+        defer scope.Cleanup()
         scope_count := 0
-        base_of_keys := uintptr(unsafe.Pointer(scope.keys))
-        base_of_values := uintptr(unsafe.Pointer(scope.values))
-        size_of_pointer := unsafe.Sizeof(scope.keys)
         for k, v := range scope_map </span><span class="cov0" title="0">{
-                key_str := C.CString(k)
-                defer C.free(unsafe.Pointer(key_str))
-                value_str := C.CString(v)
-                defer C.free(unsafe.Pointer(value_str))
-                *(**C.char)(unsafe.Pointer(base_of_keys + uintptr(scope_count)*size_of_pointer)) = key_str
-                *(**C.char)(unsafe.Pointer(base_of_values + uintptr(scope_count)*size_of_pointer)) = value_str
+                scope.Set(k, v, scope_count)
                 scope_count++
         }</span>
 
-        <span class="cov0" title="0">request_headers := C.MapKeyVal_new(C.size_t(len(r.Header)))
-        defer C.free(unsafe.Pointer(request_headers))
-        defer C.free(unsafe.Pointer(request_headers.keys))
-        defer C.free(unsafe.Pointer(request_headers.values))
+        <span class="cov0" title="0">request_headers := NewMapKeyVal(len(r.Header))
+        defer request_headers.Cleanup()
         header_count := 0
-        base_of_keys = uintptr(unsafe.Pointer(request_headers.keys))
-        base_of_values = uintptr(unsafe.Pointer(request_headers.values))
         for k, items := range r.Header </span><span class="cov0" title="0">{
                 if k == "Proxy" </span><span class="cov0" title="0">{
                         // golang cgi issue 16405
@@ -853,12 +839,7 @@ func (m *Asgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
                         joinStr = "; "
                 }</span>
 
-                <span class="cov0" title="0">key_str := C.CString(strings.ToLower(k))
-                defer C.free(unsafe.Pointer(key_str))
-                value_str := C.CString(strings.Join(items, joinStr))
-                defer C.free(unsafe.Pointer(value_str))
-                *(**C.char)(unsafe.Pointer(base_of_keys + uintptr(header_count)*size_of_pointer)) = key_str
-                *(**C.char)(unsafe.Pointer(base_of_values + uintptr(header_count)*size_of_pointer)) = value_str
+                <span class="cov0" title="0">request_headers.Set(strings.ToLower(k), strings.Join(items, joinStr), header_count)
                 header_count++</span>
         }
 
@@ -888,8 +869,8 @@ func (m *Asgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
         C.AsgiApp_handle_request(
                 m.app,
                 C.uint64_t(request_id),
-                scope,
-                request_headers,
+                scope.m,
+                request_headers.m,
                 client_host_str,
                 C.int(client_port),
                 server_host_str,
@@ -1012,19 +993,12 @@ func asgi_set_headers(request_id C.uint64_t, status_code C.int, headers *C.MapKe
         if arh.is_websocket </span><span class="cov0" title="0">{
                 ws_headers := arh.w.Header().Clone()
                 if headers != nil </span><span class="cov0" title="0">{
-                        size_of_pointer := unsafe.Sizeof(headers.keys)
-                        defer C.free(unsafe.Pointer(headers))
-                        defer C.free(unsafe.Pointer(headers.keys))
-                        defer C.free(unsafe.Pointer(headers.values))
+                        map_headers := NewMapKeyValFromSource(headers)
+                        defer map_headers.Cleanup()
 
-                        for i := 0; i &lt; int(headers.count); i++ </span><span class="cov0" title="0">{
-                                header_name_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(headers.keys)) + uintptr(i)*size_of_pointer)
-                                header_value_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(headers.values)) + uintptr(i)*size_of_pointer)
-                                header_name := *(**C.char)(header_name_ptr)
-                                defer C.free(unsafe.Pointer(header_name))
-                                header_value := *(**C.char)(header_value_ptr)
-                                defer C.free(unsafe.Pointer(header_value))
-                                ws_headers.Add(C.GoString(header_name), C.GoString(header_value))
+                        for i := 0; i &lt; map_headers.Len(); i++ </span><span class="cov0" title="0">{
+                                header_name, header_value := map_headers.Get(i)
+                                ws_headers.Add(header_name, header_value)
                         }</span>
                 }
                 <span class="cov0" title="0">switch arh.websocket_state </span>{
@@ -1056,19 +1030,12 @@ func asgi_set_headers(request_id C.uint64_t, status_code C.int, headers *C.MapKe
 
         <span class="cov0" title="0">arh.operations &lt;- AsgiOperations{op: func() </span><span class="cov0" title="0">{
                 if headers != nil </span><span class="cov0" title="0">{
-                        size_of_pointer := unsafe.Sizeof(headers.keys)
-                        defer C.free(unsafe.Pointer(headers))
-                        defer C.free(unsafe.Pointer(headers.keys))
-                        defer C.free(unsafe.Pointer(headers.values))
+                        map_headers := NewMapKeyValFromSource(headers)
+                        defer map_headers.Cleanup()
 
-                        for i := 0; i &lt; int(headers.count); i++ </span><span class="cov0" title="0">{
-                                header_name_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(headers.keys)) + uintptr(i)*size_of_pointer)
-                                header_value_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(headers.values)) + uintptr(i)*size_of_pointer)
-                                header_name := *(**C.char)(header_name_ptr)
-                                defer C.free(unsafe.Pointer(header_name))
-                                header_value := *(**C.char)(header_value_ptr)
-                                defer C.free(unsafe.Pointer(header_value))
-                                arh.w.Header().Add(C.GoString(header_name), C.GoString(header_value))
+                        for i := 0; i &lt; map_headers.Len(); i++ </span><span class="cov0" title="0">{
+                                header_name, header_value := map_headers.Get(i)
+                                arh.w.Header().Add(header_name, header_value)
                         }</span>
                 }
 
