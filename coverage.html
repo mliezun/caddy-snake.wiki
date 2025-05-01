@@ -536,10 +536,8 @@ func (m *Wsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
         if err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov0" title="0">body_str := C.CString(string(body))
-        defer C.free(unsafe.Pointer(body_str))
 
-        ch := make(chan WsgiRequestHandler)
+        <span class="cov0" title="0">ch := make(chan WsgiRequestHandler)
         wsgi_lock.Lock()
         wsgi_request_counter++
         request_id := wsgi_request_counter
@@ -547,7 +545,7 @@ func (m *Wsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
         wsgi_lock.Unlock()
 
         runtime.LockOSThread()
-        C.WsgiApp_handle_request(m.app, C.int64_t(request_id), rh.m, body_str)
+        C.WsgiApp_handle_request(m.app, C.int64_t(request_id), rh.m, (*C.char)(unsafe.Pointer(&amp;body[0])), C.size_t(len(body)))
         runtime.UnlockOSThread()
 
         h := &lt;-ch
