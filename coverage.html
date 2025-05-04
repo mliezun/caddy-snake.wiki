@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (5.9%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (16.3%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cmd/cli/main.go (0.0%)</option>
 				
@@ -116,7 +116,7 @@ type MapKeyVal struct {
         base_values  uintptr
 }
 
-func NewMapKeyVal(count int) *MapKeyVal <span class="cov0" title="0">{
+func NewMapKeyVal(count int) *MapKeyVal <span class="cov8" title="1">{
         m := C.MapKeyVal_new(C.size_t(count))
         return &amp;MapKeyVal{
                 m:            m,
@@ -125,7 +125,7 @@ func NewMapKeyVal(count int) *MapKeyVal <span class="cov0" title="0">{
         }
 }</span>
 
-func NewMapKeyValFromSource(m *C.MapKeyVal) *MapKeyVal <span class="cov0" title="0">{
+func NewMapKeyValFromSource(m *C.MapKeyVal) *MapKeyVal <span class="cov8" title="1">{
         return &amp;MapKeyVal{
                 m:            m,
                 base_headers: uintptr(unsafe.Pointer(m.keys)),
@@ -133,36 +133,36 @@ func NewMapKeyValFromSource(m *C.MapKeyVal) *MapKeyVal <span class="cov0" title=
         }
 }</span>
 
-func (m *MapKeyVal) Cleanup() <span class="cov0" title="0">{
-        if m.m != nil </span><span class="cov0" title="0">{
+func (m *MapKeyVal) Cleanup() <span class="cov8" title="1">{
+        if m.m != nil </span><span class="cov8" title="1">{
                 C.MapKeyVal_free(m.m, m.m.count)
         }</span>
 }
 
-func (m *MapKeyVal) Set(k, v string, pos int) <span class="cov0" title="0">{
-        if pos &lt; 0 || pos &gt; int(m.m.count) </span><span class="cov0" title="0">{
+func (m *MapKeyVal) Set(k, v string, pos int) <span class="cov8" title="1">{
+        if pos &lt; 0 || pos &gt; int(m.m.count) </span><span class="cov8" title="1">{
                 panic("Expected pos to be within limits")</span>
         }
-        <span class="cov0" title="0">*(**C.char)(unsafe.Pointer(m.base_headers + uintptr(pos)*SIZE_OF_CHAR_POINTER)) = C.CString(k)
+        <span class="cov8" title="1">*(**C.char)(unsafe.Pointer(m.base_headers + uintptr(pos)*SIZE_OF_CHAR_POINTER)) = C.CString(k)
         *(**C.char)(unsafe.Pointer(m.base_values + uintptr(pos)*SIZE_OF_CHAR_POINTER)) = C.CString(v)</span>
 }
 
-func (m *MapKeyVal) Get(pos int) (string, string) <span class="cov0" title="0">{
-        if pos &lt; 0 || pos &gt; int(m.m.count) </span><span class="cov0" title="0">{
+func (m *MapKeyVal) Get(pos int) (string, string) <span class="cov8" title="1">{
+        if pos &lt; 0 || pos &gt; int(m.m.count) </span><span class="cov8" title="1">{
                 panic("Expected pos to be within limits")</span>
         }
-        <span class="cov0" title="0">header_name_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(m.m.keys)) + uintptr(pos)*SIZE_OF_CHAR_POINTER)
+        <span class="cov8" title="1">header_name_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(m.m.keys)) + uintptr(pos)*SIZE_OF_CHAR_POINTER)
         header_value_ptr := unsafe.Pointer(uintptr(unsafe.Pointer(m.m.values)) + uintptr(pos)*SIZE_OF_CHAR_POINTER)
         header_name := *(**C.char)(header_name_ptr)
         header_value := *(**C.char)(header_value_ptr)
         return C.GoString(header_name), C.GoString(header_value)</span>
 }
 
-func (m *MapKeyVal) Len() int <span class="cov0" title="0">{
-        if m.m == nil </span><span class="cov0" title="0">{
+func (m *MapKeyVal) Len() int <span class="cov8" title="1">{
+        if m.m == nil </span><span class="cov8" title="1">{
                 return 0
         }</span>
-        <span class="cov0" title="0">return int(m.m.count)</span>
+        <span class="cov8" title="1">return int(m.m.count)</span>
 }
 
 // AppServer defines the interface to interacting with a WSGI or ASGI server
@@ -459,20 +459,19 @@ func (m *Wsgi) Cleanup() error <span class="cov0" title="0">{
 }
 
 // from golang cgi
-func upperCaseAndUnderscore(r rune) rune <span class="cov0" title="0">{
+func upperCaseAndUnderscore(r rune) rune <span class="cov8" title="1">{
         switch </span>{
-        case r &gt;= 'a' &amp;&amp; r &lt;= 'z':<span class="cov0" title="0">
+        case r &gt;= 'a' &amp;&amp; r &lt;= 'z':<span class="cov8" title="1">
                 return r - ('a' - 'A')</span>
-        case r == '-':<span class="cov0" title="0">
+        case r == '-':<span class="cov8" title="1">
                 return '_'</span>
-        case r == '=':<span class="cov0" title="0">
+        case r == '=':<span class="cov8" title="1">
                 return '_'</span>
         }
-        <span class="cov0" title="0">return r</span>
+        <span class="cov8" title="1">return r</span>
 }
 
-// HandleRequest passes request down to Python Wsgi app and writes responses and headers.
-func (m *Wsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov0" title="0">{
+func getHostPort(r *http.Request) (string, string) <span class="cov8" title="1">{
         ctx := r.Context()
         srvAddr := ctx.Value(http.LocalAddrContextKey).(net.Addr)
         _, port, _ := net.SplitHostPort(srvAddr.String())
@@ -481,7 +480,14 @@ func (m *Wsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
                 // net.SplitHostPort returns error and an empty host when port is missing
                 host = r.Host
         }</span>
-        <span class="cov0" title="0">extra_headers := map[string]string{
+        <span class="cov8" title="1">return host, port</span>
+}
+
+// buildWsgiHeaders builds the WSGI headers from the HTTP request.
+func buildWsgiHeaders(r *http.Request) *MapKeyVal <span class="cov8" title="1">{
+        host, port := getHostPort(r)
+
+        extra_headers := map[string]string{
                 "SERVER_NAME":     host,
                 "SERVER_PORT":     port,
                 "SERVER_PROTOCOL": r.Proto,
@@ -498,50 +504,62 @@ func (m *Wsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
         if _, ok := r.Header[textproto.CanonicalMIMEHeaderKey("Proxy")]; ok </span><span class="cov0" title="0">{
                 headers_length -= 1
         }</span>
-        <span class="cov0" title="0">if _, ok := r.Header[textproto.CanonicalMIMEHeaderKey("Content-Type")]; ok </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if _, ok := r.Header[textproto.CanonicalMIMEHeaderKey("Content-Type")]; ok </span><span class="cov8" title="1">{
                 headers_length -= 1
         }</span>
-        <span class="cov0" title="0">if _, ok := r.Header[textproto.CanonicalMIMEHeaderKey("Content-Length")]; ok </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if _, ok := r.Header[textproto.CanonicalMIMEHeaderKey("Content-Length")]; ok </span><span class="cov8" title="1">{
                 headers_length -= 1
         }</span>
-        <span class="cov0" title="0">rh := NewMapKeyVal(headers_length + len(extra_headers))
-        defer rh.Cleanup()
+        <span class="cov8" title="1">request_headers := NewMapKeyVal(headers_length + len(extra_headers))
         i := 0
-        for k, items := range r.Header </span><span class="cov0" title="0">{
+        for k, items := range r.Header </span><span class="cov8" title="1">{
                 key := strings.Map(upperCaseAndUnderscore, k)
                 if key == "PROXY" </span><span class="cov0" title="0">{
                         // golang cgi issue 16405
                         continue</span>
                 }
                 // Content type and length already defined in extra_headers
-                <span class="cov0" title="0">if key == "CONTENT_TYPE" </span><span class="cov0" title="0">{
+                <span class="cov8" title="1">if key == "CONTENT_TYPE" </span><span class="cov8" title="1">{
                         continue</span>
                 }
-                <span class="cov0" title="0">if key == "CONTENT_LENGTH" </span><span class="cov0" title="0">{
+                <span class="cov8" title="1">if key == "CONTENT_LENGTH" </span><span class="cov8" title="1">{
                         continue</span>
                 }
 
-                <span class="cov0" title="0">joinStr := ", "
+                <span class="cov8" title="1">joinStr := ", "
                 if k == "COOKIE" </span><span class="cov0" title="0">{
                         joinStr = "; "
                 }</span>
 
-                <span class="cov0" title="0">rh.Set("HTTP_"+key, strings.Join(items, joinStr), i)
+                <span class="cov8" title="1">request_headers.Set("HTTP_"+key, strings.Join(items, joinStr), i)
                 i++</span>
         }
-        <span class="cov0" title="0">for k, v := range extra_headers </span><span class="cov0" title="0">{
-                rh.Set(k, v, i)
+        <span class="cov8" title="1">for k, v := range extra_headers </span><span class="cov8" title="1">{
+                request_headers.Set(k, v, i)
                 i++
         }</span>
+        <span class="cov8" title="1">return request_headers</span>
+}
 
-        <span class="cov0" title="0">body, err := io.ReadAll(r.Body)
+// bytesAsBuffer converts a byte slice to a C char pointer and its length.
+func bytesAsBuffer(b []byte) (*C.char, C.size_t) <span class="cov8" title="1">{
+        // Append null-terminator for strings
+        b = append(b, 0)
+        buffer := (*C.char)(unsafe.Pointer(&amp;b[0]))
+        buffer_len := C.size_t(len(b) - 1) // -1 to remove null-terminator
+        return buffer, buffer_len
+}</span>
+
+// HandleRequest passes request down to Python Wsgi app and writes responses and headers.
+func (m *Wsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov0" title="0">{
+        request_headers := buildWsgiHeaders(r)
+        defer request_headers.Cleanup()
+
+        body, err := io.ReadAll(r.Body)
         if err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        // Append null-terminator for strings
-        <span class="cov0" title="0">body = append(body, 0)
-        body_str := (*C.char)(unsafe.Pointer(&amp;body[0]))
-        body_size := C.size_t(len(body) - 1) // -1 to remove null-terminator
+        <span class="cov0" title="0">buffer, buffer_len := bytesAsBuffer(body)
 
         ch := make(chan WsgiRequestHandler)
         wsgi_lock.Lock()
@@ -551,7 +569,13 @@ func (m *Wsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
         wsgi_lock.Unlock()
 
         runtime.LockOSThread()
-        C.WsgiApp_handle_request(m.app, C.int64_t(request_id), rh.m, body_str, body_size)
+        C.WsgiApp_handle_request(
+                m.app,
+                C.int64_t(request_id),
+                request_headers.m,
+                buffer,
+                buffer_len,
+        )
         runtime.UnlockOSThread()
 
         h := &lt;-ch
