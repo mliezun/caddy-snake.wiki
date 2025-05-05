@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (19.6%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (21.1%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cmd/cli/main.go (0.0%)</option>
 				
@@ -303,24 +303,24 @@ type WsgiResponse struct {
         bodySize   C.size_t
 }
 
-func (r *WsgiResponse) Write(w http.ResponseWriter) <span class="cov0" title="0">{
-        if r.headers != nil </span><span class="cov0" title="0">{
+func (r *WsgiResponse) Write(w http.ResponseWriter) <span class="cov8" title="1">{
+        if r.headers != nil </span><span class="cov8" title="1">{
                 resultHeaders := NewMapKeyValFromSource(r.headers)
                 defer resultHeaders.Cleanup()
 
-                for i := 0; i &lt; resultHeaders.Len(); i++ </span><span class="cov0" title="0">{
+                for i := 0; i &lt; resultHeaders.Len(); i++ </span><span class="cov8" title="1">{
                         k, v := resultHeaders.Get(i)
                         w.Header().Add(k, v)
                 }</span>
         }
 
-        <span class="cov0" title="0">w.WriteHeader(int(r.statusCode))
+        <span class="cov8" title="1">w.WriteHeader(int(r.statusCode))
 
         if r.body != nil </span><span class="cov0" title="0">{
                 defer C.free(unsafe.Pointer(r.body))
                 bodyBytes := C.GoBytes(unsafe.Pointer(r.body), C.int(r.bodySize))
                 w.Write(bodyBytes)
-        }</span> else<span class="cov0" title="0"> if r.statusCode == 500 </span><span class="cov0" title="0">{
+        }</span> else<span class="cov8" title="1"> if r.statusCode == 500 </span><span class="cov0" title="0">{
                 w.Write([]byte("Internal Server Error"))
         }</span>
 }
