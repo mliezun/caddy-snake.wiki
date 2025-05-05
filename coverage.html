@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (16.2%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (16.5%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cmd/cli/main.go (0.0%)</option>
 				
@@ -111,25 +111,25 @@ var SIZE_OF_CHAR_POINTER = unsafe.Sizeof((*C.char)(nil))
 
 // MapKeyVal wraps the same structure defined in the C layer
 type MapKeyVal struct {
-        m            *C.MapKeyVal
-        baseHeaders  uintptr
-        baseValues   uintptr
+        m           *C.MapKeyVal
+        baseHeaders uintptr
+        baseValues  uintptr
 }
 
 func NewMapKeyVal(count int) *MapKeyVal <span class="cov8" title="1">{
         m := C.MapKeyVal_new(C.size_t(count))
         return &amp;MapKeyVal{
-                m:            m,
-                baseHeaders:  uintptr(unsafe.Pointer(m.keys)),
-                baseValues:   uintptr(unsafe.Pointer(m.values)),
+                m:           m,
+                baseHeaders: uintptr(unsafe.Pointer(m.keys)),
+                baseValues:  uintptr(unsafe.Pointer(m.values)),
         }
 }</span>
 
 func NewMapKeyValFromSource(m *C.MapKeyVal) *MapKeyVal <span class="cov8" title="1">{
         return &amp;MapKeyVal{
-                m:            m,
-                baseHeaders:  uintptr(unsafe.Pointer(m.keys)),
-                baseValues:   uintptr(unsafe.Pointer(m.values)),
+                m:           m,
+                baseHeaders: uintptr(unsafe.Pointer(m.keys)),
+                baseValues:  uintptr(unsafe.Pointer(m.values)),
         }
 }</span>
 
@@ -295,34 +295,83 @@ func parsePythonDirective(h httpcaddyfile.Helper) (caddyhttp.MiddlewareHandler, 
         <span class="cov0" title="0">return app, nil</span>
 }
 
-// WsgiRequestHandler tracks the state of a HTTP request to a WSGI App
-type WsgiRequestHandler struct {
+// WsgiResponse holds the response from the WSGI app
+type WsgiResponse struct {
         statusCode C.int
         headers    *C.MapKeyVal
         body       *C.char
         bodySize   C.size_t
 }
 
-type WsgiState struct {
-        lock           sync.RWMutex
-        requestCounter int64
-        handlers       map[int64]chan WsgiRequestHandler
+func (r *WsgiResponse) Write(w http.ResponseWriter) <span class="cov0" title="0">{
+        if r.headers != nil </span><span class="cov0" title="0">{
+                resultHeaders := NewMapKeyValFromSource(r.headers)
+                defer resultHeaders.Cleanup()
+
+                for i := 0; i &lt; resultHeaders.Len(); i++ </span><span class="cov0" title="0">{
+                        k, v := resultHeaders.Get(i)
+                        w.Header().Add(k, v)
+                }</span>
+        }
+
+        <span class="cov0" title="0">w.WriteHeader(int(r.statusCode))
+
+        if r.body != nil </span><span class="cov0" title="0">{
+                defer C.free(unsafe.Pointer(r.body))
+                bodyBytes := C.GoBytes(unsafe.Pointer(r.body), C.int(r.bodySize))
+                w.Write(bodyBytes)
+        }</span> else<span class="cov0" title="0"> if r.statusCode == 500 </span><span class="cov0" title="0">{
+                w.Write([]byte("Internal Server Error"))
+        }</span>
 }
 
+// WsgiState holds the global state for all requests to WSGI apps
+type WsgiState struct {
+        sync.RWMutex
+        requestCounter int64
+        handlers       map[int64]chan WsgiResponse
+}
+
+// Request creates a new request handler and returns its ID
+func (s *WsgiState) Request() int64 <span class="cov0" title="0">{
+        s.Lock()
+        defer s.Unlock()
+        s.requestCounter++
+        s.handlers[s.requestCounter] = make(chan WsgiResponse)
+        return s.requestCounter
+}</span>
+
+// Response sends the response to the channel and closes it
+func (s *WsgiState) Response(requestID int64, response WsgiResponse) <span class="cov0" title="0">{
+        s.Lock()
+        defer s.Unlock()
+        ch := s.handlers[requestID]
+        ch &lt;- response
+        delete(s.handlers, requestID)
+}</span>
+
+// WaitResponse waits for the response from the channel and returns it
+func (s *WsgiState) WaitResponse(requestID int64) WsgiResponse <span class="cov0" title="0">{
+        s.RLock()
+        defer s.RUnlock()
+        ch := s.handlers[requestID]
+        response := &lt;-ch
+        close(ch)
+        return response
+}</span>
+
 var (
-        wsgiStateInstance *WsgiState
-        wsgiStateOnce     sync.Once
+        wsgiState     *WsgiState
+        wsgiStateOnce sync.Once
 )
 
-func NewWsgiState() *WsgiState <span class="cov0" title="0">{
-        wsgiStateOnce.Do(func() </span><span class="cov0" title="0">{
-                wsgiStateInstance = &amp;WsgiState{
-                        lock:           sync.RWMutex{},
-                        handlers:       make(map[int64]chan WsgiRequestHandler),
+func initWsgiState() <span class="cov8" title="1">{
+        wsgiStateOnce.Do(func() </span><span class="cov8" title="1">{
+                wsgiState = &amp;WsgiState{
+                        handlers:       make(map[int64]chan WsgiResponse),
                         requestCounter: 0,
                 }
         }</span>)
-        <span class="cov0" title="0">return wsgiStateInstance</span>
 }
 
 func init() <span class="cov8" title="1">{
@@ -331,6 +380,7 @@ func init() <span class="cov8" title="1">{
         C.Py_init_and_release_gil(setupPy)
         caddy.RegisterModule(CaddySnake{})
         httpcaddyfile.RegisterHandlerDirective("python", parsePythonDirective)
+        initWsgiState()
 }</span>
 
 // findSitePackagesInVenv searches for the site-packages directory in a given venv.
@@ -404,16 +454,14 @@ func findPythonDirectory(libPath string) (string, error) <span class="cov8" titl
 type Wsgi struct {
         app         *C.WsgiApp
         wsgiPattern string
-        state       *WsgiState
 }
 
 var wsgiAppCache map[string]*Wsgi = map[string]*Wsgi{}
 
 // NewWsgi imports a WSGI app
 func NewWsgi(wsgiPattern, workingDir, venvPath string) (*Wsgi, error) <span class="cov0" title="0">{
-        state := NewWsgiState()
-        state.lock.Lock()
-        defer state.lock.Unlock()
+        wsgiState.Lock()
+        defer wsgiState.Unlock()
 
         if app, ok := wsgiAppCache[wsgiPattern]; ok </span><span class="cov0" title="0">{
                 return app, nil
@@ -455,7 +503,7 @@ func NewWsgi(wsgiPattern, workingDir, venvPath string) (*Wsgi, error) <span clas
                 return nil, errors.New("failed to import module")
         }</span>
 
-        <span class="cov0" title="0">result := &amp;Wsgi{app, wsgiPattern, state}
+        <span class="cov0" title="0">result := &amp;Wsgi{app, wsgiPattern}
         wsgiAppCache[wsgiPattern] = result
         return result, nil</span>
 }
@@ -463,13 +511,13 @@ func NewWsgi(wsgiPattern, workingDir, venvPath string) (*Wsgi, error) <span clas
 // Cleanup deallocates CGO resources used by Wsgi app
 func (m *Wsgi) Cleanup() error <span class="cov0" title="0">{
         if m.app != nil </span><span class="cov0" title="0">{
-                m.state.lock.Lock()
+                wsgiState.Lock()
                 if _, ok := wsgiAppCache[m.wsgiPattern]; !ok </span><span class="cov0" title="0">{
-                        m.state.lock.Unlock()
+                        wsgiState.Unlock()
                         return nil
                 }</span>
                 <span class="cov0" title="0">delete(wsgiAppCache, m.wsgiPattern)
-                m.state.lock.Unlock()
+                wsgiState.Unlock()
 
                 runtime.LockOSThread()
                 defer runtime.UnlockOSThread()
@@ -581,12 +629,7 @@ func (m *Wsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
         }</span>
         <span class="cov0" title="0">buffer, bufferLen := bytesAsBuffer(body)
 
-        ch := make(chan WsgiRequestHandler)
-        m.state.lock.Lock()
-        m.state.requestCounter++
-        requestID := m.state.requestCounter
-        m.state.handlers[requestID] = ch
-        m.state.lock.Unlock()
+        requestID := wsgiState.Request()
 
         runtime.LockOSThread()
         C.WsgiApp_handle_request(
@@ -598,51 +641,30 @@ func (m *Wsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
         )
         runtime.UnlockOSThread()
 
-        h := &lt;-ch
-        if h.headers != nil </span><span class="cov0" title="0">{
-                resultHeaders := NewMapKeyValFromSource(h.headers)
-                defer resultHeaders.Cleanup()
+        response := wsgiState.WaitResponse(requestID)
 
-                for i := 0; i &lt; resultHeaders.Len(); i++ </span><span class="cov0" title="0">{
-                        k, v := resultHeaders.Get(i)
-                        w.Header().Add(k, v)
-                }</span>
-        }
+        response.Write(w)
 
-        <span class="cov0" title="0">w.WriteHeader(int(h.statusCode))
-
-        if h.body != nil </span><span class="cov0" title="0">{
-                defer C.free(unsafe.Pointer(h.body))
-                bodyBytes := C.GoBytes(unsafe.Pointer(h.body), C.int(h.bodySize))
-                w.Write(bodyBytes)
-        }</span> else<span class="cov0" title="0"> if h.statusCode == 500 </span><span class="cov0" title="0">{
-                w.Write([]byte("Internal Server Error"))
-        }</span>
-
-        <span class="cov0" title="0">return nil</span>
+        return nil</span>
 }
 
 //export wsgi_write_response
 func wsgi_write_response(requestID C.int64_t, statusCode C.int, headers *C.MapKeyVal, body *C.char, bodySize C.size_t) <span class="cov0" title="0">{
-        wsgiStateInstance.lock.Lock()
-        defer wsgiStateInstance.lock.Unlock()
-        ch := wsgiStateInstance.handlers[int64(requestID)]
-        ch &lt;- WsgiRequestHandler{
+        wsgiState.Response(int64(requestID), WsgiResponse{
                 statusCode: statusCode,
+                headers:    headers,
                 body:       body,
                 bodySize:   bodySize,
-                headers:    headers,
-        }
-        delete(wsgiStateInstance.handlers, int64(requestID))
+        })
 }</span>
 
 // ASGI: Implementation
 
 // Asgi stores a reference to a Python Asgi application
 type Asgi struct {
-        app          *C.AsgiApp
-        asgiPattern  string
-        logger       *zap.Logger
+        app         *C.AsgiApp
+        asgiPattern string
+        logger      *zap.Logger
 }
 
 var asgiAppCache map[string]*Asgi = map[string]*Asgi{}
@@ -745,13 +767,13 @@ type WsMessage struct {
 
 // AsgiRequestHandler stores pointers to the request and the response writer
 type AsgiRequestHandler struct {
-        event                     *C.AsgiEvent
-        w                         http.ResponseWriter
-        r                         *http.Request
-        completedBody             bool
-        completedResponse         bool
-        accumulatedResponseSize   int
-        done                      chan error
+        event                   *C.AsgiEvent
+        w                       http.ResponseWriter
+        r                       *http.Request
+        completedBody           bool
+        completedResponse       bool
+        accumulatedResponseSize int
+        done                    chan error
 
         operations chan AsgiOperations
 
