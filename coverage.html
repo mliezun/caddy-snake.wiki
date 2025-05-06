@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (27.5%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (27.9%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cmd/cli/main.go (0.0%)</option>
 				
@@ -168,11 +168,11 @@ func (m *MapKeyVal) Len() int <span class="cov8" title="1">{
         <span class="cov8" title="1">return int(m.m.length)</span>
 }
 
-func (m *MapKeyVal) Capacity() int <span class="cov0" title="0">{
+func (m *MapKeyVal) Capacity() int <span class="cov8" title="1">{
         if m.m == nil </span><span class="cov0" title="0">{
                 return 0
         }</span>
-        <span class="cov0" title="0">return int(m.m.capacity)</span>
+        <span class="cov8" title="1">return int(m.m.capacity)</span>
 }
 
 // AppServer defines the interface to interacting with a WSGI or ASGI server
@@ -1014,8 +1014,8 @@ func (m *Asgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
 
 //export asgi_receive_start
 func asgi_receive_start(requestID C.uint64_t, event *C.AsgiEvent) C.uint8_t <span class="cov0" title="0">{
-        asgiState.Lock()
-        defer asgiState.Unlock()
+        asgiState.RLock()
+        defer asgiState.RUnlock()
         arh := asgiState.handlers[uint64(requestID)]
         if arh == nil || arh.completedResponse </span><span class="cov0" title="0">{
                 return C.uint8_t(0)
@@ -1114,8 +1114,8 @@ func asgi_receive_start(requestID C.uint64_t, event *C.AsgiEvent) C.uint8_t <spa
 
 //export asgi_set_headers
 func asgi_set_headers(requestID C.uint64_t, statusCode C.int, headers *C.MapKeyVal, event *C.AsgiEvent) <span class="cov0" title="0">{
-        asgiState.Lock()
-        defer asgiState.Unlock()
+        asgiState.RLock()
+        defer asgiState.RUnlock()
         arh := asgiState.handlers[uint64(requestID)]
 
         arh.event = event
@@ -1179,8 +1179,8 @@ func asgi_set_headers(requestID C.uint64_t, statusCode C.int, headers *C.MapKeyV
 
 //export asgi_send_response
 func asgi_send_response(requestID C.uint64_t, body *C.char, bodyLen C.size_t, moreBody C.uint8_t, event *C.AsgiEvent) <span class="cov0" title="0">{
-        asgiState.Lock()
-        defer asgiState.Unlock()
+        asgiState.RLock()
+        defer asgiState.RUnlock()
         arh := asgiState.handlers[uint64(requestID)]
 
         arh.event = event
@@ -1207,8 +1207,8 @@ func asgi_send_response(requestID C.uint64_t, body *C.char, bodyLen C.size_t, mo
 
 //export asgi_send_response_websocket
 func asgi_send_response_websocket(requestID C.uint64_t, body *C.char, bodyLen C.size_t, messageType C.uint8_t, event *C.AsgiEvent) <span class="cov0" title="0">{
-        asgiState.Lock()
-        defer asgiState.Unlock()
+        asgiState.RLock()
+        defer asgiState.RUnlock()
         arh := asgiState.handlers[uint64(requestID)]
 
         arh.event = event
@@ -1243,8 +1243,8 @@ func asgi_send_response_websocket(requestID C.uint64_t, body *C.char, bodyLen C.
 
 //export asgi_cancel_request
 func asgi_cancel_request(requestID C.uint64_t) <span class="cov0" title="0">{
-        asgiState.Lock()
-        defer asgiState.Unlock()
+        asgiState.RLock()
+        defer asgiState.RUnlock()
         arh, ok := asgiState.handlers[uint64(requestID)]
         if ok </span><span class="cov0" title="0">{
                 arh.done &lt;- errors.New("request cancelled")
@@ -1253,8 +1253,8 @@ func asgi_cancel_request(requestID C.uint64_t) <span class="cov0" title="0">{
 
 //export asgi_cancel_request_websocket
 func asgi_cancel_request_websocket(requestID C.uint64_t, reason *C.char, code C.int) <span class="cov0" title="0">{
-        asgiState.Lock()
-        defer asgiState.Unlock()
+        asgiState.RLock()
+        defer asgiState.RUnlock()
         arh, ok := asgiState.handlers[uint64(requestID)]
         if ok </span><span class="cov0" title="0">{
                 var reasonText string
