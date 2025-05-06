@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (21.1%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (28.0%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cmd/cli/main.go (0.0%)</option>
 				
@@ -132,6 +132,16 @@ func NewMapKeyValFromSource(m *C.MapKeyVal) *MapKeyVal <span class="cov8" title=
                 baseValues:  uintptr(unsafe.Pointer(m.values)),
         }
 }</span>
+
+func NewMapKeyValFromNative(m map[string]string) *MapKeyVal <span class="cov0" title="0">{
+        mkv := NewMapKeyVal(len(m))
+        i := 0
+        for k, v := range m </span><span class="cov0" title="0">{
+                mkv.Set(k, v, i)
+                i++
+        }</span>
+        <span class="cov0" title="0">return mkv</span>
+}
 
 func (m *MapKeyVal) Cleanup() <span class="cov8" title="1">{
         if m.m != nil </span><span class="cov8" title="1">{
@@ -325,15 +335,15 @@ func (r *WsgiResponse) Write(w http.ResponseWriter) <span class="cov8" title="1"
         }</span>
 }
 
-// WsgiState holds the global state for all requests to WSGI apps
-type WsgiState struct {
+// WsgiGlobalState holds the global state for all requests to WSGI apps
+type WsgiGlobalState struct {
         sync.RWMutex
         requestCounter int64
         handlers       map[int64]chan WsgiResponse
 }
 
 // Request creates a new request handler and returns its ID
-func (s *WsgiState) Request() int64 <span class="cov8" title="1">{
+func (s *WsgiGlobalState) Request() int64 <span class="cov8" title="1">{
         s.Lock()
         defer s.Unlock()
         s.requestCounter++
@@ -342,7 +352,7 @@ func (s *WsgiState) Request() int64 <span class="cov8" title="1">{
 }</span>
 
 // Response sends the response to the channel and closes it
-func (s *WsgiState) Response(requestID int64, response WsgiResponse) <span class="cov8" title="1">{
+func (s *WsgiGlobalState) Response(requestID int64, response WsgiResponse) <span class="cov8" title="1">{
         s.RLock()
         ch := s.handlers[requestID]
         s.RUnlock()
@@ -350,7 +360,7 @@ func (s *WsgiState) Response(requestID int64, response WsgiResponse) <span class
 }</span>
 
 // WaitResponse waits for the response from the channel and returns it
-func (s *WsgiState) WaitResponse(requestID int64) WsgiResponse <span class="cov8" title="1">{
+func (s *WsgiGlobalState) WaitResponse(requestID int64) WsgiResponse <span class="cov8" title="1">{
         s.RLock()
         ch := s.handlers[requestID]
         s.RUnlock()
@@ -363,13 +373,13 @@ func (s *WsgiState) WaitResponse(requestID int64) WsgiResponse <span class="cov8
 }</span>
 
 var (
-        wsgiState     *WsgiState
+        wsgiState     *WsgiGlobalState
         wsgiStateOnce sync.Once
 )
 
-func initWsgiState() <span class="cov8" title="1">{
+func initWsgi() <span class="cov8" title="1">{
         wsgiStateOnce.Do(func() </span><span class="cov8" title="1">{
-                wsgiState = &amp;WsgiState{
+                wsgiState = &amp;WsgiGlobalState{
                         handlers:       make(map[int64]chan WsgiResponse),
                         requestCounter: 0,
                 }
@@ -382,7 +392,8 @@ func init() <span class="cov8" title="1">{
         C.Py_init_and_release_gil(setupPy)
         caddy.RegisterModule(CaddySnake{})
         httpcaddyfile.RegisterHandlerDirective("python", parsePythonDirective)
-        initWsgiState()
+        initWsgi()
+        initAsgi()
 }</span>
 
 // findSitePackagesInVenv searches for the site-packages directory in a given venv.
@@ -541,7 +552,7 @@ func upperCaseAndUnderscore(r rune) rune <span class="cov8" title="1">{
         <span class="cov8" title="1">return r</span>
 }
 
-func getHostPort(r *http.Request) (string, string) <span class="cov8" title="1">{
+func getHostPort(r *http.Request) (string, int) <span class="cov8" title="1">{
         ctx := r.Context()
         srvAddr := ctx.Value(http.LocalAddrContextKey).(net.Addr)
         _, port, _ := net.SplitHostPort(srvAddr.String())
@@ -550,7 +561,8 @@ func getHostPort(r *http.Request) (string, string) <span class="cov8" title="1">
                 // net.SplitHostPort returns error and an empty host when port is missing
                 host = r.Host
         }</span>
-        <span class="cov8" title="1">return host, port</span>
+        <span class="cov8" title="1">portN, _ := strconv.Atoi(port)
+        return host, portN</span>
 }
 
 // buildWsgiHeaders builds the WSGI headers from the HTTP request.
@@ -559,7 +571,7 @@ func buildWsgiHeaders(r *http.Request) *MapKeyVal <span class="cov8" title="1">{
 
         extraHeaders := map[string]string{
                 "SERVER_NAME":     host,
-                "SERVER_PORT":     port,
+                "SERVER_PORT":     fmt.Sprintf("%d", port),
                 "SERVER_PROTOCOL": r.Proto,
                 "X_FROM":          "caddy-snake",
                 "REQUEST_METHOD":  r.Method,
@@ -673,8 +685,8 @@ var asgiAppCache map[string]*Asgi = map[string]*Asgi{}
 
 // NewAsgi imports a Python ASGI app
 func NewAsgi(asgiPattern, workingDir, venvPath string, lifespan bool, logger *zap.Logger) (*Asgi, error) <span class="cov0" title="0">{
-        asgiLock.Lock()
-        defer asgiLock.Unlock()
+        asgiState.Lock()
+        defer asgiState.Unlock()
 
         if app, ok := asgiAppCache[asgiPattern]; ok </span><span class="cov0" title="0">{
                 return app, nil
@@ -733,13 +745,13 @@ func NewAsgi(asgiPattern, workingDir, venvPath string, lifespan bool, logger *za
 // Cleanup deallocates CGO resources used by Asgi app
 func (m *Asgi) Cleanup() (err error) <span class="cov0" title="0">{
         if m != nil &amp;&amp; m.app != nil </span><span class="cov0" title="0">{
-                asgiLock.Lock()
+                asgiState.Lock()
                 if _, ok := asgiAppCache[m.asgiPattern]; !ok </span><span class="cov0" title="0">{
-                        asgiLock.Unlock()
+                        asgiState.Unlock()
                         return
                 }</span>
                 <span class="cov0" title="0">delete(asgiAppCache, m.asgiPattern)
-                asgiLock.Unlock()
+                asgiState.Unlock()
 
                 runtime.LockOSThread()
                 defer runtime.UnlockOSThread()
@@ -779,10 +791,15 @@ type AsgiRequestHandler struct {
 
         operations chan AsgiOperations
 
-        isWebsocket    bool
+        websocket      bool
         websocketState WebsocketState
         websocketConn  *websocket.Conn
 }
+
+func (h *AsgiRequestHandler) Cleanup() <span class="cov0" title="0">{
+        h.completedResponse = true
+        h.operations &lt;- AsgiOperations{stop: true}
+}</span>
 
 // AsgiOperations stores operations that should be executed in the background
 type AsgiOperations struct {
@@ -810,76 +827,109 @@ func (h *AsgiRequestHandler) consume() <span class="cov0" title="0">{
 
 // NewAsgiRequestHandler initializes handler and starts queue that consumes operations
 // in the background.
-func NewAsgiRequestHandler(w http.ResponseWriter, r *http.Request) *AsgiRequestHandler <span class="cov0" title="0">{
+func NewAsgiRequestHandler(w http.ResponseWriter, r *http.Request, websocket bool) *AsgiRequestHandler <span class="cov0" title="0">{
         h := &amp;AsgiRequestHandler{
                 w:    w,
                 r:    r,
                 done: make(chan error, 2),
 
                 operations: make(chan AsgiOperations, 16),
+
+                websocket: websocket,
         }
         go h.consume()
         return h
 }</span>
 
-var asgiLock sync.RWMutex = sync.RWMutex{}
-var asgiRequestCounter uint64 = 0
-var asgiHandlers map[uint64]*AsgiRequestHandler = map[uint64]*AsgiRequestHandler{}
+type AsgiGlobalState struct {
+        sync.RWMutex
+        requestCounter uint64
+        handlers       map[uint64]*AsgiRequestHandler
+}
+
+func (s *AsgiGlobalState) Request(h *AsgiRequestHandler) uint64 <span class="cov0" title="0">{
+        s.Lock()
+        defer s.Unlock()
+        s.requestCounter++
+        s.handlers[s.requestCounter] = h
+        return s.requestCounter
+}</span>
+
+func (s *AsgiGlobalState) Cleanup(requestID uint64) <span class="cov0" title="0">{
+        s.Lock()
+        defer s.Unlock()
+        delete(s.handlers, requestID)
+}</span>
+
+func initAsgi() <span class="cov8" title="1">{
+        asgiStateOnce.Do(func() </span><span class="cov8" title="1">{
+                asgiState = &amp;AsgiGlobalState{
+                        requestCounter: 0,
+                        handlers:       make(map[uint64]*AsgiRequestHandler),
+                }
+        }</span>)
+}
+
+var (
+        asgiState     *AsgiGlobalState
+        asgiStateOnce sync.Once
+)
+
 var upgrader = websocket.Upgrader{} // use default options
 
-// HandleRequest passes request down to Python ASGI app and writes responses and headers.
-func (m *Asgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov0" title="0">{
-        ctx := r.Context()
-        srvAddr := ctx.Value(http.LocalAddrContextKey).(net.Addr)
-        _, serverPortString, _ := net.SplitHostPort(srvAddr.String())
-        serverPort, _ := strconv.Atoi(serverPortString)
-        serverHost, _, _ := net.SplitHostPort(r.Host)
-        if serverHost == "" </span><span class="cov0" title="0">{
-                // net.SplitHostPort returns error and an empty host when port is missing
-                serverHost = r.Host
-        }</span>
-        <span class="cov0" title="0">serverHostStr := C.CString(serverHost)
-        defer C.free(unsafe.Pointer(serverHostStr))
-        clientHost, clientPortString, _ := net.SplitHostPort(r.RemoteAddr)
-        clientPort, _ := strconv.Atoi(clientPortString)
-        clientHostStr := C.CString(clientHost)
-        defer C.free(unsafe.Pointer(clientHostStr))
+func getRemoteHostPort(r *http.Request) (string, int) <span class="cov8" title="1">{
+        host, port, _ := net.SplitHostPort(r.RemoteAddr)
+        portN, _ := strconv.Atoi(port)
+        return host, portN
+}</span>
 
-        containsConnectionUpgrade := false
-        for _, v := range r.Header.Values("connection") </span><span class="cov0" title="0">{
-                if strings.Contains(strings.ToLower(v), "upgrade") </span><span class="cov0" title="0">{
+func needsWebsocketUpgrade(r *http.Request) bool <span class="cov8" title="1">{
+        if r.Method != "GET" </span><span class="cov8" title="1">{
+                return false
+        }</span>
+
+        <span class="cov8" title="1">containsConnectionUpgrade := false
+        for _, v := range r.Header.Values("connection") </span><span class="cov8" title="1">{
+                if strings.Contains(strings.ToLower(v), "upgrade") </span><span class="cov8" title="1">{
                         containsConnectionUpgrade = true
                         break</span>
                 }
         }
-        <span class="cov0" title="0">containsUpgradeWebsockets := false
-        for _, v := range r.Header.Values("upgrade") </span><span class="cov0" title="0">{
-                if strings.Contains(strings.ToLower(v), "websocket") </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if !containsConnectionUpgrade </span><span class="cov8" title="1">{
+                return false
+        }</span>
+
+        <span class="cov8" title="1">containsUpgradeWebsockets := false
+        for _, v := range r.Header.Values("upgrade") </span><span class="cov8" title="1">{
+                if strings.Contains(strings.ToLower(v), "websocket") </span><span class="cov8" title="1">{
                         containsUpgradeWebsockets = true
                         break</span>
                 }
         }
-        <span class="cov0" title="0">isWebsocket := containsConnectionUpgrade &amp;&amp; containsUpgradeWebsockets &amp;&amp; r.Method == "GET"
 
+        <span class="cov8" title="1">return containsUpgradeWebsockets</span>
+}
+
+func buildAsgiHeaders(r *http.Request, websocket bool) (*MapKeyVal, *MapKeyVal, error) <span class="cov8" title="1">{
         decodedPath, err := url.PathUnescape(r.URL.Path)
         if err != nil </span><span class="cov0" title="0">{
-                return err
+                return nil, nil, err
         }</span>
-        <span class="cov0" title="0">var connType, scheme string
-        if isWebsocket </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">var connType, scheme string
+        if websocket </span><span class="cov0" title="0">{
                 connType = "websocket"
                 scheme = "ws"
                 if r.TLS != nil </span><span class="cov0" title="0">{
                         scheme = "wss"
                 }</span>
-        } else<span class="cov0" title="0"> {
+        } else<span class="cov8" title="1"> {
                 connType = "http"
                 scheme = "http"
                 if r.TLS != nil </span><span class="cov0" title="0">{
                         scheme = "https"
                 }</span>
         }
-        <span class="cov0" title="0">scopeMap := map[string]string{
+        <span class="cov8" title="1">scopeMap := map[string]string{
                 "type":         connType,
                 "http_version": fmt.Sprintf("%d.%d", r.ProtoMajor, r.ProtoMinor),
                 "method":       r.Method,
@@ -890,49 +940,59 @@ func (m *Asgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
                 "root_path":    "",
         }
         scope := NewMapKeyVal(len(scopeMap))
-        defer scope.Cleanup()
         scopeCount := 0
-        for k, v := range scopeMap </span><span class="cov0" title="0">{
+        for k, v := range scopeMap </span><span class="cov8" title="1">{
                 scope.Set(k, v, scopeCount)
                 scopeCount++
         }</span>
 
-        <span class="cov0" title="0">requestHeaders := NewMapKeyVal(len(r.Header))
-        defer requestHeaders.Cleanup()
+        <span class="cov8" title="1">requestHeaders := NewMapKeyVal(len(r.Header))
         headerCount := 0
-        for k, items := range r.Header </span><span class="cov0" title="0">{
+        for k, items := range r.Header </span><span class="cov8" title="1">{
                 if k == "Proxy" </span><span class="cov0" title="0">{
                         // golang cgi issue 16405
                         continue</span>
                 }
 
-                <span class="cov0" title="0">joinStr := ", "
+                <span class="cov8" title="1">joinStr := ", "
                 if k == "Cookie" </span><span class="cov0" title="0">{
                         joinStr = "; "
                 }</span>
 
-                <span class="cov0" title="0">requestHeaders.Set(strings.ToLower(k), strings.Join(items, joinStr), headerCount)
+                <span class="cov8" title="1">requestHeaders.Set(strings.ToLower(k), strings.Join(items, joinStr), headerCount)
                 headerCount++</span>
         }
 
-        <span class="cov0" title="0">arh := NewAsgiRequestHandler(w, r)
-        arh.isWebsocket = isWebsocket
+        <span class="cov8" title="1">return requestHeaders, scope, nil</span>
+}
 
-        asgiLock.Lock()
-        asgiRequestCounter++
-        requestID := asgiRequestCounter
-        asgiHandlers[requestID] = arh
-        asgiLock.Unlock()
-        defer func() </span><span class="cov0" title="0">{
-                arh.completedResponse = true
-                arh.operations &lt;- AsgiOperations{stop: true}
-                asgiLock.Lock()
-                delete(asgiHandlers, requestID)
-                asgiLock.Unlock()
-        }</span>()
+// HandleRequest passes request down to Python ASGI app and writes responses and headers.
+func (m *Asgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov0" title="0">{
+        host, port := getHostPort(r)
+        serverHostStr := C.CString(host)
+        defer C.free(unsafe.Pointer(serverHostStr))
 
-        <span class="cov0" title="0">var subprotocols *C.char = nil
-        if isWebsocket </span><span class="cov0" title="0">{
+        clientHost, clientPort := getRemoteHostPort(r)
+        clientHostStr := C.CString(clientHost)
+        defer C.free(unsafe.Pointer(clientHostStr))
+
+        websocket := needsWebsocketUpgrade(r)
+
+        requestHeaders, scope, err := buildAsgiHeaders(r, websocket)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov0" title="0">defer requestHeaders.Cleanup()
+        defer scope.Cleanup()
+
+        arh := NewAsgiRequestHandler(w, r, websocket)
+        defer arh.Cleanup()
+
+        requestID := asgiState.Request(arh)
+        defer asgiState.Cleanup(requestID)
+
+        var subprotocols *C.char = nil
+        if websocket </span><span class="cov0" title="0">{
                 subprotocols = C.CString(r.Header.Get("sec-websocket-protocol"))
                 defer C.free(unsafe.Pointer(subprotocols))
         }</span>
@@ -946,7 +1006,7 @@ func (m *Asgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
                 clientHostStr,
                 C.int(clientPort),
                 serverHostStr,
-                C.int(serverPort),
+                C.int(port),
                 subprotocols,
         )
         runtime.UnlockOSThread()
@@ -961,16 +1021,16 @@ func (m *Asgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
 
 //export asgi_receive_start
 func asgi_receive_start(requestID C.uint64_t, event *C.AsgiEvent) C.uint8_t <span class="cov0" title="0">{
-        asgiLock.Lock()
-        defer asgiLock.Unlock()
-        arh := asgiHandlers[uint64(requestID)]
+        asgiState.Lock()
+        defer asgiState.Unlock()
+        arh := asgiState.handlers[uint64(requestID)]
         if arh == nil || arh.completedResponse </span><span class="cov0" title="0">{
                 return C.uint8_t(0)
         }</span>
 
         <span class="cov0" title="0">arh.event = event
 
-        if arh.isWebsocket </span><span class="cov0" title="0">{
+        if arh.websocket </span><span class="cov0" title="0">{
                 switch arh.websocketState </span>{
                 case WS_STARTING:<span class="cov0" title="0">
                         // TODO: this shouldn't happen, what do I do here?
@@ -1061,13 +1121,13 @@ func asgi_receive_start(requestID C.uint64_t, event *C.AsgiEvent) C.uint8_t <spa
 
 //export asgi_set_headers
 func asgi_set_headers(requestID C.uint64_t, statusCode C.int, headers *C.MapKeyVal, event *C.AsgiEvent) <span class="cov0" title="0">{
-        asgiLock.Lock()
-        defer asgiLock.Unlock()
-        arh := asgiHandlers[uint64(requestID)]
+        asgiState.Lock()
+        defer asgiState.Unlock()
+        arh := asgiState.handlers[uint64(requestID)]
 
         arh.event = event
 
-        if arh.isWebsocket </span><span class="cov0" title="0">{
+        if arh.websocket </span><span class="cov0" title="0">{
                 wsHeaders := arh.w.Header().Clone()
                 if headers != nil </span><span class="cov0" title="0">{
                         mapHeaders := NewMapKeyValFromSource(headers)
@@ -1126,9 +1186,9 @@ func asgi_set_headers(requestID C.uint64_t, statusCode C.int, headers *C.MapKeyV
 
 //export asgi_send_response
 func asgi_send_response(requestID C.uint64_t, body *C.char, bodyLen C.size_t, moreBody C.uint8_t, event *C.AsgiEvent) <span class="cov0" title="0">{
-        asgiLock.Lock()
-        defer asgiLock.Unlock()
-        arh := asgiHandlers[uint64(requestID)]
+        asgiState.Lock()
+        defer asgiState.Unlock()
+        arh := asgiState.handlers[uint64(requestID)]
 
         arh.event = event
 
@@ -1154,9 +1214,9 @@ func asgi_send_response(requestID C.uint64_t, body *C.char, bodyLen C.size_t, mo
 
 //export asgi_send_response_websocket
 func asgi_send_response_websocket(requestID C.uint64_t, body *C.char, bodyLen C.size_t, messageType C.uint8_t, event *C.AsgiEvent) <span class="cov0" title="0">{
-        asgiLock.Lock()
-        defer asgiLock.Unlock()
-        arh := asgiHandlers[uint64(requestID)]
+        asgiState.Lock()
+        defer asgiState.Unlock()
+        arh := asgiState.handlers[uint64(requestID)]
 
         arh.event = event
 
@@ -1190,9 +1250,9 @@ func asgi_send_response_websocket(requestID C.uint64_t, body *C.char, bodyLen C.
 
 //export asgi_cancel_request
 func asgi_cancel_request(requestID C.uint64_t) <span class="cov0" title="0">{
-        asgiLock.Lock()
-        defer asgiLock.Unlock()
-        arh, ok := asgiHandlers[uint64(requestID)]
+        asgiState.Lock()
+        defer asgiState.Unlock()
+        arh, ok := asgiState.handlers[uint64(requestID)]
         if ok </span><span class="cov0" title="0">{
                 arh.done &lt;- errors.New("request cancelled")
         }</span>
@@ -1200,9 +1260,9 @@ func asgi_cancel_request(requestID C.uint64_t) <span class="cov0" title="0">{
 
 //export asgi_cancel_request_websocket
 func asgi_cancel_request_websocket(requestID C.uint64_t, reason *C.char, code C.int) <span class="cov0" title="0">{
-        asgiLock.Lock()
-        defer asgiLock.Unlock()
-        arh, ok := asgiHandlers[uint64(requestID)]
+        asgiState.Lock()
+        defer asgiState.Unlock()
+        arh, ok := asgiState.handlers[uint64(requestID)]
         if ok </span><span class="cov0" title="0">{
                 var reasonText string
                 if reason != nil </span><span class="cov0" title="0">{
