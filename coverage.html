@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (28.0%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (27.5%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cmd/cli/main.go (0.0%)</option>
 				
@@ -133,32 +133,25 @@ func NewMapKeyValFromSource(m *C.MapKeyVal) *MapKeyVal <span class="cov8" title=
         }
 }</span>
 
-func NewMapKeyValFromNative(m map[string]string) *MapKeyVal <span class="cov0" title="0">{
-        mkv := NewMapKeyVal(len(m))
-        i := 0
-        for k, v := range m </span><span class="cov0" title="0">{
-                mkv.Set(k, v, i)
-                i++
-        }</span>
-        <span class="cov0" title="0">return mkv</span>
-}
-
 func (m *MapKeyVal) Cleanup() <span class="cov8" title="1">{
         if m.m != nil </span><span class="cov8" title="1">{
-                C.MapKeyVal_free(m.m, m.m.count)
+                C.MapKeyVal_free(m.m)
         }</span>
 }
 
-func (m *MapKeyVal) Set(k, v string, pos int) <span class="cov8" title="1">{
-        if pos &lt; 0 || pos &gt; int(m.m.count) </span><span class="cov8" title="1">{
-                panic("Expected pos to be within limits")</span>
+func (m *MapKeyVal) Append(k, v string) <span class="cov8" title="1">{
+        // Replicate the function MapKeyVal_append to avoid a CGO call
+        if m.m == nil || m.m.length == m.m.capacity </span><span class="cov8" title="1">{
+                panic("Maximum capacity reached")</span>
         }
-        <span class="cov8" title="1">*(**C.char)(unsafe.Pointer(m.baseHeaders + uintptr(pos)*SIZE_OF_CHAR_POINTER)) = C.CString(k)
-        *(**C.char)(unsafe.Pointer(m.baseValues + uintptr(pos)*SIZE_OF_CHAR_POINTER)) = C.CString(v)</span>
+        <span class="cov8" title="1">pos := uintptr(m.m.length)
+        *(**C.char)(unsafe.Pointer(m.baseHeaders + pos*SIZE_OF_CHAR_POINTER)) = C.CString(k)
+        *(**C.char)(unsafe.Pointer(m.baseValues + pos*SIZE_OF_CHAR_POINTER)) = C.CString(v)
+        m.m.length++</span>
 }
 
 func (m *MapKeyVal) Get(pos int) (string, string) <span class="cov8" title="1">{
-        if pos &lt; 0 || pos &gt; int(m.m.count) </span><span class="cov8" title="1">{
+        if pos &lt; 0 || pos &gt; int(m.m.capacity) </span><span class="cov8" title="1">{
                 panic("Expected pos to be within limits")</span>
         }
         <span class="cov8" title="1">headerNamePtr := unsafe.Pointer(uintptr(unsafe.Pointer(m.m.keys)) + uintptr(pos)*SIZE_OF_CHAR_POINTER)
@@ -172,7 +165,14 @@ func (m *MapKeyVal) Len() int <span class="cov8" title="1">{
         if m.m == nil </span><span class="cov8" title="1">{
                 return 0
         }</span>
-        <span class="cov8" title="1">return int(m.m.count)</span>
+        <span class="cov8" title="1">return int(m.m.length)</span>
+}
+
+func (m *MapKeyVal) Capacity() int <span class="cov0" title="0">{
+        if m.m == nil </span><span class="cov0" title="0">{
+                return 0
+        }</span>
+        <span class="cov0" title="0">return int(m.m.capacity)</span>
 }
 
 // AppServer defines the interface to interacting with a WSGI or ASGI server
@@ -593,7 +593,6 @@ func buildWsgiHeaders(r *http.Request) *MapKeyVal <span class="cov8" title="1">{
                 headersLength -= 1
         }</span>
         <span class="cov8" title="1">requestHeaders := NewMapKeyVal(headersLength + len(extraHeaders))
-        i := 0
         for k, items := range r.Header </span><span class="cov8" title="1">{
                 key := strings.Map(upperCaseAndUnderscore, k)
                 if key == "PROXY" </span><span class="cov0" title="0">{
@@ -613,12 +612,10 @@ func buildWsgiHeaders(r *http.Request) *MapKeyVal <span class="cov8" title="1">{
                         joinStr = "; "
                 }</span>
 
-                <span class="cov8" title="1">requestHeaders.Set("HTTP_"+key, strings.Join(items, joinStr), i)
-                i++</span>
+                <span class="cov8" title="1">requestHeaders.Append("HTTP_"+key, strings.Join(items, joinStr))</span>
         }
         <span class="cov8" title="1">for k, v := range extraHeaders </span><span class="cov8" title="1">{
-                requestHeaders.Set(k, v, i)
-                i++
+                requestHeaders.Append(k, v)
         }</span>
         <span class="cov8" title="1">return requestHeaders</span>
 }
@@ -940,14 +937,11 @@ func buildAsgiHeaders(r *http.Request, websocket bool) (*MapKeyVal, *MapKeyVal, 
                 "root_path":    "",
         }
         scope := NewMapKeyVal(len(scopeMap))
-        scopeCount := 0
         for k, v := range scopeMap </span><span class="cov8" title="1">{
-                scope.Set(k, v, scopeCount)
-                scopeCount++
+                scope.Append(k, v)
         }</span>
 
         <span class="cov8" title="1">requestHeaders := NewMapKeyVal(len(r.Header))
-        headerCount := 0
         for k, items := range r.Header </span><span class="cov8" title="1">{
                 if k == "Proxy" </span><span class="cov0" title="0">{
                         // golang cgi issue 16405
@@ -959,8 +953,7 @@ func buildAsgiHeaders(r *http.Request, websocket bool) (*MapKeyVal, *MapKeyVal, 
                         joinStr = "; "
                 }</span>
 
-                <span class="cov8" title="1">requestHeaders.Set(strings.ToLower(k), strings.Join(items, joinStr), headerCount)
-                headerCount++</span>
+                <span class="cov8" title="1">requestHeaders.Append(strings.ToLower(k), strings.Join(items, joinStr))</span>
         }
 
         <span class="cov8" title="1">return requestHeaders, scope, nil</span>
