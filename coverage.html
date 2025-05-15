@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (27.9%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (29.1%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cmd/cli/main.go (0.0%)</option>
 				
@@ -419,22 +419,22 @@ func findSitePackagesInVenv(venvPath string) (string, error) <span class="cov8" 
 }
 
 // findWorkingDirectory checks if the directory exists and returns the absolute path
-func findWorkingDirectory(workingDir string) (string, error) <span class="cov0" title="0">{
+func findWorkingDirectory(workingDir string) (string, error) <span class="cov8" title="1">{
         workingDirAbs, err := filepath.Abs(workingDir)
         if err != nil </span><span class="cov0" title="0">{
                 return "", err
         }</span>
-        <span class="cov0" title="0">fileInfo, err := os.Stat(workingDirAbs)
-        if err != nil </span><span class="cov0" title="0">{
-                if os.IsNotExist(err) </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">fileInfo, err := os.Stat(workingDirAbs)
+        if err != nil </span><span class="cov8" title="1">{
+                if os.IsNotExist(err) </span><span class="cov8" title="1">{
                         return "", fmt.Errorf("working_dir directory does not exist in: %s", workingDirAbs)
                 }</span>
                 <span class="cov0" title="0">return "", err</span>
         }
-        <span class="cov0" title="0">if !fileInfo.IsDir() </span><span class="cov0" title="0">{
+        <span class="cov8" title="1">if !fileInfo.IsDir() </span><span class="cov8" title="1">{
                 return "", fmt.Errorf("working_dir is not a directory: %s", workingDirAbs)
         }</span>
-        <span class="cov0" title="0">return workingDirAbs, nil</span>
+        <span class="cov8" title="1">return workingDirAbs, nil</span>
 }
 
 // findPythonDirectory searches for a directory that matches "python3.*" inside the given libPath.
@@ -771,11 +771,6 @@ const (
         WS_DISCONNECTED
 )
 
-type WsMessage struct {
-        mt      int
-        message []byte
-}
-
 // AsgiRequestHandler stores pointers to the request and the response writer
 type AsgiRequestHandler struct {
         event                   *C.AsgiEvent
@@ -1012,74 +1007,97 @@ func (m *Asgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span
         <span class="cov0" title="0">return nil</span>
 }
 
+func (s *AsgiGlobalState) GetHandler(requestID uint64) *AsgiRequestHandler <span class="cov0" title="0">{
+        s.RLock()
+        defer s.RUnlock()
+        h := s.handlers[requestID]
+        return h
+}</span>
+
+func (h *AsgiRequestHandler) SetWebsocketError(event *C.AsgiEvent, err error) <span class="cov0" title="0">{
+        closeError, isClose := err.(*websocket.CloseError)
+        closeCode := 1005
+        if isClose </span><span class="cov0" title="0">{
+                closeCode = closeError.Code
+        }</span>
+        <span class="cov0" title="0">closeStr := fmt.Sprintf("%d", closeCode)
+        bodyStr := C.CString(closeStr)
+        bodyLen := C.size_t(len(closeStr))
+        defer C.free(unsafe.Pointer(bodyStr))
+        h.websocketState = WS_DISCONNECTED
+        h.websocketConn.Close()
+        runtime.LockOSThread()
+        C.AsgiEvent_disconnect_websocket(event)
+        C.AsgiEvent_set_websocket(event, bodyStr, bodyLen, C.uint8_t(0), C.uint8_t(0))
+        runtime.UnlockOSThread()
+        h.done &lt;- fmt.Errorf("websocket closed: %d", closeCode)</span>
+}
+
+func (h *AsgiRequestHandler) ReadWebsocketMessage(event *C.AsgiEvent) <span class="cov0" title="0">{
+        mt, message, err := h.websocketConn.ReadMessage()
+        if err != nil </span><span class="cov0" title="0">{
+                h.SetWebsocketError(event, err)
+                return
+        }</span>
+        <span class="cov0" title="0">message = append(message, 0)
+        bodyStr := (*C.char)(unsafe.Pointer(&amp;message[0]))
+        bodyLen := C.size_t(len(message) - 1)
+
+        messageType := C.uint8_t(0)
+        if mt == websocket.BinaryMessage </span><span class="cov0" title="0">{
+                messageType = C.uint8_t(1)
+        }</span>
+
+        <span class="cov0" title="0">runtime.LockOSThread()
+        C.AsgiEvent_set_websocket(event, bodyStr, bodyLen, messageType, C.uint8_t(0))
+        runtime.UnlockOSThread()</span>
+}
+
+func (h *AsgiRequestHandler) DisconnectWebsocket(event *C.AsgiEvent) <span class="cov0" title="0">{
+        runtime.LockOSThread()
+        C.AsgiEvent_disconnect_websocket(event)
+        C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(0))
+        runtime.UnlockOSThread()
+        h.done &lt;- errors.New("websocket closed - receive start")
+}</span>
+
+func (h *AsgiRequestHandler) ConnectWebsocket(event *C.AsgiEvent) <span class="cov0" title="0">{
+        h.websocketState = WS_STARTING
+        runtime.LockOSThread()
+        C.AsgiEvent_connect_websocket(event)
+        C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(0))
+        runtime.UnlockOSThread()
+}</span>
+
+func (h *AsgiRequestHandler) HandleWebsocket(event *C.AsgiEvent) C.uint8_t <span class="cov0" title="0">{
+        switch h.websocketState </span>{
+        case WS_STARTING:<span class="cov0" title="0">
+                panic("ASSERTION: websocket state should be WS_CONNECTED or WS_DISCONNECTED")</span>
+        case WS_CONNECTED:<span class="cov0" title="0">
+                go h.ReadWebsocketMessage(event)</span>
+        case WS_DISCONNECTED:<span class="cov0" title="0">
+                go h.DisconnectWebsocket(event)</span>
+        default:<span class="cov0" title="0">
+                h.ConnectWebsocket(event)</span>
+        }
+        <span class="cov0" title="0">return C.uint8_t(1)</span>
+}
+
+func (h *AsgiRequestHandler) SetEvent(event *C.AsgiEvent) <span class="cov0" title="0">{
+        h.event = event
+}</span>
+
 //export asgi_receive_start
 func asgi_receive_start(requestID C.uint64_t, event *C.AsgiEvent) C.uint8_t <span class="cov0" title="0">{
-        asgiState.RLock()
-        defer asgiState.RUnlock()
-        arh := asgiState.handlers[uint64(requestID)]
+        arh := asgiState.GetHandler(uint64(requestID))
         if arh == nil || arh.completedResponse </span><span class="cov0" title="0">{
                 return C.uint8_t(0)
         }</span>
-
-        <span class="cov0" title="0">arh.event = event
+        <span class="cov0" title="0">arh.SetEvent(event)
 
         if arh.websocket </span><span class="cov0" title="0">{
-                switch arh.websocketState </span>{
-                case WS_STARTING:<span class="cov0" title="0">
-                        // TODO: this shouldn't happen, what do I do here?
-                        fmt.Println("SHOULD NOT SEE THIS - PLEASE REPORT")</span>
-                case WS_CONNECTED:<span class="cov0" title="0">
-                        go func() </span><span class="cov0" title="0">{
-                                mt, message, err := arh.websocketConn.ReadMessage()
-                                if err != nil </span><span class="cov0" title="0">{
-                                        closeError, isClose := err.(*websocket.CloseError)
-                                        closeCode := 1005
-                                        if isClose </span><span class="cov0" title="0">{
-                                                closeCode = closeError.Code
-                                        }</span>
-                                        <span class="cov0" title="0">closeStr := fmt.Sprintf("%d", closeCode)
-                                        bodyStr := C.CString(closeStr)
-                                        bodyLen := C.size_t(len(closeStr))
-                                        defer C.free(unsafe.Pointer(bodyStr))
-                                        arh.websocketState = WS_DISCONNECTED
-                                        arh.websocketConn.Close()
-                                        runtime.LockOSThread()
-                                        C.AsgiEvent_disconnect_websocket(event)
-                                        C.AsgiEvent_set_websocket(event, bodyStr, bodyLen, C.uint8_t(0), C.uint8_t(0))
-                                        runtime.UnlockOSThread()
-                                        arh.done &lt;- fmt.Errorf("websocket closed: %d", closeCode)
-                                        return</span>
-                                }
-                                <span class="cov0" title="0">message = append(message, 0)
-                                bodyStr := (*C.char)(unsafe.Pointer(&amp;message[0]))
-                                bodyLen := C.size_t(len(message) - 1)
-
-                                messageType := C.uint8_t(0)
-                                if mt == websocket.BinaryMessage </span><span class="cov0" title="0">{
-                                        messageType = C.uint8_t(1)
-                                }</span>
-
-                                <span class="cov0" title="0">runtime.LockOSThread()
-                                C.AsgiEvent_set_websocket(event, bodyStr, bodyLen, messageType, C.uint8_t(0))
-                                runtime.UnlockOSThread()</span>
-                        }()
-                case WS_DISCONNECTED:<span class="cov0" title="0">
-                        go func() </span><span class="cov0" title="0">{
-                                runtime.LockOSThread()
-                                C.AsgiEvent_disconnect_websocket(event)
-                                C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(0))
-                                runtime.UnlockOSThread()
-                                arh.done &lt;- errors.New("websocket closed - receive start")
-                        }</span>()
-                default:<span class="cov0" title="0">
-                        arh.websocketState = WS_STARTING
-                        runtime.LockOSThread()
-                        C.AsgiEvent_connect_websocket(event)
-                        C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(0))
-                        runtime.UnlockOSThread()</span>
-                }
-                <span class="cov0" title="0">return C.uint8_t(1)</span>
-        }
+                return arh.HandleWebsocket(event)
+        }</span>
 
         <span class="cov0" title="0">arh.operations &lt;- AsgiOperations{op: func() </span><span class="cov0" title="0">{
                 var bodyStr *C.char
