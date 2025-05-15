@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (29.1%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (29.0%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cmd/cli/main.go (0.0%)</option>
 				
@@ -1087,6 +1087,41 @@ func (h *AsgiRequestHandler) SetEvent(event *C.AsgiEvent) <span class="cov0" tit
         h.event = event
 }</span>
 
+func (h *AsgiRequestHandler) readBody(event *C.AsgiEvent) <span class="cov0" title="0">{
+        var bodyStr *C.char
+        var bodyLen C.size_t
+        var moreBody C.uint8_t
+        if !h.completedBody </span><span class="cov0" title="0">{
+                buffer := make([]byte, 1&lt;&lt;16)
+                n, err := h.r.Body.Read(buffer)
+                if err != nil &amp;&amp; err != io.EOF </span><span class="cov0" title="0">{
+                        h.done &lt;- err
+                        return
+                }</span>
+                <span class="cov0" title="0">h.completedBody = (err == io.EOF)
+                buffer = append(buffer[:n], 0)
+                bodyStr = (*C.char)(unsafe.Pointer(&amp;buffer[0]))
+                bodyLen = C.size_t(len(buffer) - 1)</span> // -1 to remove null-terminator
+        }
+
+        <span class="cov0" title="0">if h.completedBody </span><span class="cov0" title="0">{
+                moreBody = C.uint8_t(0)
+        }</span> else<span class="cov0" title="0"> {
+                moreBody = C.uint8_t(1)
+        }</span>
+
+        <span class="cov0" title="0">runtime.LockOSThread()
+        C.AsgiEvent_set(event, bodyStr, bodyLen, moreBody, C.uint8_t(0))
+        runtime.UnlockOSThread()</span>
+}
+
+func (h *AsgiRequestHandler) ReceiveStart(event *C.AsgiEvent) C.uint8_t <span class="cov0" title="0">{
+        h.operations &lt;- AsgiOperations{op: func() </span><span class="cov0" title="0">{
+                h.readBody(event)
+        }</span>}
+        <span class="cov0" title="0">return C.uint8_t(1)</span>
+}
+
 //export asgi_receive_start
 func asgi_receive_start(requestID C.uint64_t, event *C.AsgiEvent) C.uint8_t <span class="cov0" title="0">{
         arh := asgiState.GetHandler(uint64(requestID))
@@ -1099,35 +1134,7 @@ func asgi_receive_start(requestID C.uint64_t, event *C.AsgiEvent) C.uint8_t <spa
                 return arh.HandleWebsocket(event)
         }</span>
 
-        <span class="cov0" title="0">arh.operations &lt;- AsgiOperations{op: func() </span><span class="cov0" title="0">{
-                var bodyStr *C.char
-                var bodyLen C.size_t
-                var moreBody C.uint8_t
-                if !arh.completedBody </span><span class="cov0" title="0">{
-                        buffer := make([]byte, 1&lt;&lt;16)
-                        n, err := arh.r.Body.Read(buffer)
-                        if err != nil &amp;&amp; err != io.EOF </span><span class="cov0" title="0">{
-                                arh.done &lt;- err
-                                return
-                        }</span>
-                        <span class="cov0" title="0">arh.completedBody = (err == io.EOF)
-                        buffer = append(buffer[:n], 0)
-                        bodyStr = (*C.char)(unsafe.Pointer(&amp;buffer[0]))
-                        bodyLen = C.size_t(len(buffer) - 1)</span> // -1 to remove null-terminator
-                }
-
-                <span class="cov0" title="0">if arh.completedBody </span><span class="cov0" title="0">{
-                        moreBody = C.uint8_t(0)
-                }</span> else<span class="cov0" title="0"> {
-                        moreBody = C.uint8_t(1)
-                }</span>
-
-                <span class="cov0" title="0">runtime.LockOSThread()
-                C.AsgiEvent_set(event, bodyStr, bodyLen, moreBody, C.uint8_t(0))
-                runtime.UnlockOSThread()</span>
-        }}
-
-        <span class="cov0" title="0">return C.uint8_t(1)</span>
+        <span class="cov0" title="0">return arh.ReceiveStart(event)</span>
 }
 
 //export asgi_set_headers
