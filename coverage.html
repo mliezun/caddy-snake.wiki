@@ -1122,84 +1122,93 @@ func (h *AsgiRequestHandler) ReceiveStart(event *C.AsgiEvent) C.uint8_t <span cl
         <span class="cov0" title="0">return C.uint8_t(1)</span>
 }
 
-//export asgi_receive_start
-func asgi_receive_start(requestID C.uint64_t, event *C.AsgiEvent) C.uint8_t <span class="cov0" title="0">{
-        arh := asgiState.GetHandler(uint64(requestID))
-        if arh == nil || arh.completedResponse </span><span class="cov0" title="0">{
-                return C.uint8_t(0)
+func (h *AsgiRequestHandler) UpgradeWebsockets(headers http.Header, event *C.AsgiEvent) <span class="cov0" title="0">{
+        wsConn, err := upgrader.Upgrade(h.w, h.r, headers)
+        if err != nil </span><span class="cov0" title="0">{
+                h.websocketState = WS_DISCONNECTED
+                h.websocketConn.Close()
+                runtime.LockOSThread()
+                C.AsgiEvent_disconnect_websocket(event)
+                C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))
+                runtime.UnlockOSThread()
+                return
         }</span>
-        <span class="cov0" title="0">arh.SetEvent(event)
+        <span class="cov0" title="0">h.websocketState = WS_CONNECTED
+        h.websocketConn = wsConn
 
-        if arh.websocket </span><span class="cov0" title="0">{
-                return arh.HandleWebsocket(event)
-        }</span>
-
-        <span class="cov0" title="0">return arh.ReceiveStart(event)</span>
+        runtime.LockOSThread()
+        C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))
+        runtime.UnlockOSThread()</span>
 }
 
-//export asgi_set_headers
-func asgi_set_headers(requestID C.uint64_t, statusCode C.int, headers *C.MapKeyVal, event *C.AsgiEvent) <span class="cov0" title="0">{
-        asgiState.RLock()
-        defer asgiState.RUnlock()
-        arh := asgiState.handlers[uint64(requestID)]
+func (h *AsgiRequestHandler) HandleWebsocketHeaders(statusCode C.int, headers *C.MapKeyVal, event *C.AsgiEvent) <span class="cov0" title="0">{
+        wsHeaders := h.w.Header().Clone()
+        if headers != nil </span><span class="cov0" title="0">{
+                mapHeaders := NewMapKeyValFromSource(headers)
+                defer mapHeaders.Cleanup()
 
-        arh.event = event
-
-        if arh.websocket </span><span class="cov0" title="0">{
-                wsHeaders := arh.w.Header().Clone()
-                if headers != nil </span><span class="cov0" title="0">{
-                        mapHeaders := NewMapKeyValFromSource(headers)
-                        defer mapHeaders.Cleanup()
-
-                        for i := 0; i &lt; mapHeaders.Len(); i++ </span><span class="cov0" title="0">{
-                                headerName, headerValue := mapHeaders.Get(i)
-                                wsHeaders.Add(headerName, headerValue)
-                        }</span>
-                }
-                <span class="cov0" title="0">switch arh.websocketState </span>{
-                case WS_STARTING:<span class="cov0" title="0">
-                        wsConn, err := upgrader.Upgrade(arh.w, arh.r, wsHeaders)
-                        if err != nil </span><span class="cov0" title="0">{
-                                arh.websocketState = WS_DISCONNECTED
-                                arh.websocketConn.Close()
-                                runtime.LockOSThread()
-                                C.AsgiEvent_disconnect_websocket(event)
-                                C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))
-                                runtime.UnlockOSThread()
-                                return
-                        }</span>
-                        <span class="cov0" title="0">arh.websocketState = WS_CONNECTED
-                        arh.websocketConn = wsConn
-
-                        runtime.LockOSThread()
-                        C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))
-                        runtime.UnlockOSThread()</span>
-                case WS_DISCONNECTED:<span class="cov0" title="0">
-                        runtime.LockOSThread()
-                        C.AsgiEvent_disconnect_websocket(event)
-                        C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))
-                        runtime.UnlockOSThread()</span>
-                }
-                <span class="cov0" title="0">return</span>
+                for i := range mapHeaders.Len() </span><span class="cov0" title="0">{
+                        headerName, headerValue := mapHeaders.Get(i)
+                        wsHeaders.Add(headerName, headerValue)
+                }</span>
         }
+        <span class="cov0" title="0">switch h.websocketState </span>{
+        case WS_STARTING:<span class="cov0" title="0">
+                h.UpgradeWebsockets(wsHeaders, event)</span>
+        case WS_DISCONNECTED:<span class="cov0" title="0">
+                runtime.LockOSThread()
+                C.AsgiEvent_disconnect_websocket(event)
+                C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))
+                runtime.UnlockOSThread()</span>
+        }
+}
 
-        <span class="cov0" title="0">arh.operations &lt;- AsgiOperations{op: func() </span><span class="cov0" title="0">{
+func (h *AsgiRequestHandler) HandleHeaders(statusCode C.int, headers *C.MapKeyVal, event *C.AsgiEvent) <span class="cov0" title="0">{
+        h.operations &lt;- AsgiOperations{op: func() </span><span class="cov0" title="0">{
                 if headers != nil </span><span class="cov0" title="0">{
                         mapHeaders := NewMapKeyValFromSource(headers)
                         defer mapHeaders.Cleanup()
 
                         for i := 0; i &lt; mapHeaders.Len(); i++ </span><span class="cov0" title="0">{
                                 headerName, headerValue := mapHeaders.Get(i)
-                                arh.w.Header().Add(headerName, headerValue)
+                                h.w.Header().Add(headerName, headerValue)
                         }</span>
                 }
 
-                <span class="cov0" title="0">arh.w.WriteHeader(int(statusCode))
+                <span class="cov0" title="0">h.w.WriteHeader(int(statusCode))
 
                 runtime.LockOSThread()
                 C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))
                 runtime.UnlockOSThread()</span>
         }}
+}
+
+//export asgi_receive_start
+func asgi_receive_start(requestID C.uint64_t, event *C.AsgiEvent) C.uint8_t <span class="cov0" title="0">{
+        h := asgiState.GetHandler(uint64(requestID))
+        if h == nil || h.completedResponse </span><span class="cov0" title="0">{
+                return C.uint8_t(0)
+        }</span>
+        <span class="cov0" title="0">h.SetEvent(event)
+
+        if h.websocket </span><span class="cov0" title="0">{
+                return h.HandleWebsocket(event)
+        }</span>
+
+        <span class="cov0" title="0">return h.ReceiveStart(event)</span>
+}
+
+//export asgi_set_headers
+func asgi_set_headers(requestID C.uint64_t, statusCode C.int, headers *C.MapKeyVal, event *C.AsgiEvent) <span class="cov0" title="0">{
+        h := asgiState.GetHandler(uint64(requestID))
+        h.SetEvent(event)
+
+        if h.websocket </span><span class="cov0" title="0">{
+                h.HandleWebsocketHeaders(statusCode, headers, event)
+                return
+        }</span>
+
+        <span class="cov0" title="0">h.HandleHeaders(statusCode, headers, event)</span>
 }
 
 //export asgi_send_response
