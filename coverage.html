@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (29.0%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (29.2%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cmd/cli/main.go (0.0%)</option>
 				
@@ -1183,6 +1183,83 @@ func (h *AsgiRequestHandler) HandleHeaders(statusCode C.int, headers *C.MapKeyVa
         }}
 }
 
+func (h *AsgiRequestHandler) SendResponse(body *C.char, bodyLen C.size_t, moreBody C.uint8_t, event *C.AsgiEvent) <span class="cov0" title="0">{
+        h.operations &lt;- AsgiOperations{op: func() </span><span class="cov0" title="0">{
+                defer C.free(unsafe.Pointer(body))
+                bodyBytes := C.GoBytes(unsafe.Pointer(body), C.int(bodyLen))
+                h.accumulatedResponseSize += len(bodyBytes)
+                _, err := h.w.Write(bodyBytes)
+                if f, ok := h.w.(http.Flusher); ok </span><span class="cov0" title="0">{
+                        f.Flush()
+                }</span>
+                <span class="cov0" title="0">if err != nil </span><span class="cov0" title="0">{
+                        h.done &lt;- err
+                }</span> else<span class="cov0" title="0"> if int(moreBody) == 0 </span><span class="cov0" title="0">{
+                        h.done &lt;- nil
+                }</span>
+
+                <span class="cov0" title="0">runtime.LockOSThread()
+                C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))
+                runtime.UnlockOSThread()</span>
+        }}
+}
+
+func (h *AsgiRequestHandler) SendResponseWebsocket(body *C.char, bodyLen C.size_t, messageType C.uint8_t, event *C.AsgiEvent) <span class="cov0" title="0">{
+        h.operations &lt;- AsgiOperations{op: func() </span><span class="cov0" title="0">{
+                defer C.free(unsafe.Pointer(body))
+                var bodyBytes []byte
+                var wsMessageType int
+                if messageType == C.uint8_t(0) </span><span class="cov0" title="0">{
+                        wsMessageType = websocket.TextMessage
+                        bodyBytes = []byte(C.GoString(body))
+                }</span> else<span class="cov0" title="0"> {
+                        wsMessageType = websocket.BinaryMessage
+                        bodyBytes = C.GoBytes(unsafe.Pointer(body), C.int(bodyLen))
+                }</span>
+                <span class="cov0" title="0">err := h.websocketConn.WriteMessage(wsMessageType, bodyBytes)
+                if err != nil </span><span class="cov0" title="0">{
+                        h.websocketState = WS_DISCONNECTED
+                        h.websocketConn.Close()
+                        runtime.LockOSThread()
+                        C.AsgiEvent_disconnect_websocket(event)
+                        C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))
+                        runtime.UnlockOSThread()
+                        return
+                }</span>
+
+                <span class="cov0" title="0">runtime.LockOSThread()
+                C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))
+                runtime.UnlockOSThread()</span>
+        }}
+}
+
+func (h *AsgiRequestHandler) CancelRequest() <span class="cov0" title="0">{
+        h.done &lt;- errors.New("request cancelled")
+}</span>
+
+func (h *AsgiRequestHandler) CancelWebsocket(reason *C.char, code C.int) <span class="cov0" title="0">{
+        var reasonText string
+        if reason != nil </span><span class="cov0" title="0">{
+                defer C.free(unsafe.Pointer(reason))
+                reasonText = C.GoString(reason)
+        }</span>
+        <span class="cov0" title="0">closeCode := int(code)
+        if h.websocketState == WS_STARTING </span><span class="cov0" title="0">{
+                h.w.WriteHeader(403)
+                h.done &lt;- fmt.Errorf("websocket closed: %d '%s'", closeCode, reasonText)
+        }</span> else<span class="cov0" title="0"> if h.websocketState == WS_CONNECTED </span><span class="cov0" title="0">{
+                h.websocketState = WS_DISCONNECTED
+                closeMessage := websocket.FormatCloseMessage(closeCode, reasonText)
+                go func() </span><span class="cov0" title="0">{
+                        if h.websocketConn != nil </span><span class="cov0" title="0">{
+                                h.websocketConn.WriteControl(websocket.CloseMessage, closeMessage, time.Now().Add(5*time.Second))
+                                h.websocketConn.Close()
+                                h.done &lt;- fmt.Errorf("websocket closed: %d '%s'", closeCode, reasonText)
+                        }</span>
+                }()
+        }
+}
+
 //export asgi_receive_start
 func asgi_receive_start(requestID C.uint64_t, event *C.AsgiEvent) C.uint8_t <span class="cov0" title="0">{
         h := asgiState.GetHandler(uint64(requestID))
@@ -1213,105 +1290,34 @@ func asgi_set_headers(requestID C.uint64_t, statusCode C.int, headers *C.MapKeyV
 
 //export asgi_send_response
 func asgi_send_response(requestID C.uint64_t, body *C.char, bodyLen C.size_t, moreBody C.uint8_t, event *C.AsgiEvent) <span class="cov0" title="0">{
-        asgiState.RLock()
-        defer asgiState.RUnlock()
-        arh := asgiState.handlers[uint64(requestID)]
+        h := asgiState.GetHandler(uint64(requestID))
+        h.SetEvent(event)
 
-        arh.event = event
-
-        arh.operations &lt;- AsgiOperations{op: func() </span><span class="cov0" title="0">{
-                defer C.free(unsafe.Pointer(body))
-                bodyBytes := C.GoBytes(unsafe.Pointer(body), C.int(bodyLen))
-                arh.accumulatedResponseSize += len(bodyBytes)
-                _, err := arh.w.Write(bodyBytes)
-                if f, ok := arh.w.(http.Flusher); ok </span><span class="cov0" title="0">{
-                        f.Flush()
-                }</span>
-                <span class="cov0" title="0">if err != nil </span><span class="cov0" title="0">{
-                        arh.done &lt;- err
-                }</span> else<span class="cov0" title="0"> if int(moreBody) == 0 </span><span class="cov0" title="0">{
-                        arh.done &lt;- nil
-                }</span>
-
-                <span class="cov0" title="0">runtime.LockOSThread()
-                C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))
-                runtime.UnlockOSThread()</span>
-        }}
-}
+        h.SendResponse(body, bodyLen, moreBody, event)
+}</span>
 
 //export asgi_send_response_websocket
 func asgi_send_response_websocket(requestID C.uint64_t, body *C.char, bodyLen C.size_t, messageType C.uint8_t, event *C.AsgiEvent) <span class="cov0" title="0">{
-        asgiState.RLock()
-        defer asgiState.RUnlock()
-        arh := asgiState.handlers[uint64(requestID)]
+        h := asgiState.GetHandler(uint64(requestID))
+        h.SetEvent(event)
 
-        arh.event = event
-
-        arh.operations &lt;- AsgiOperations{op: func() </span><span class="cov0" title="0">{
-                defer C.free(unsafe.Pointer(body))
-                var bodyBytes []byte
-                var wsMessageType int
-                if messageType == C.uint8_t(0) </span><span class="cov0" title="0">{
-                        wsMessageType = websocket.TextMessage
-                        bodyBytes = []byte(C.GoString(body))
-                }</span> else<span class="cov0" title="0"> {
-                        wsMessageType = websocket.BinaryMessage
-                        bodyBytes = C.GoBytes(unsafe.Pointer(body), C.int(bodyLen))
-                }</span>
-                <span class="cov0" title="0">err := arh.websocketConn.WriteMessage(wsMessageType, bodyBytes)
-                if err != nil </span><span class="cov0" title="0">{
-                        arh.websocketState = WS_DISCONNECTED
-                        arh.websocketConn.Close()
-                        runtime.LockOSThread()
-                        C.AsgiEvent_disconnect_websocket(event)
-                        C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))
-                        runtime.UnlockOSThread()
-                        return
-                }</span>
-
-                <span class="cov0" title="0">runtime.LockOSThread()
-                C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))
-                runtime.UnlockOSThread()</span>
-        }}
-}
+        h.SendResponseWebsocket(body, bodyLen, messageType, event)
+}</span>
 
 //export asgi_cancel_request
 func asgi_cancel_request(requestID C.uint64_t) <span class="cov0" title="0">{
-        asgiState.RLock()
-        defer asgiState.RUnlock()
-        arh, ok := asgiState.handlers[uint64(requestID)]
-        if ok </span><span class="cov0" title="0">{
-                arh.done &lt;- errors.New("request cancelled")
+        h := asgiState.GetHandler(uint64(requestID))
+        if h != nil </span><span class="cov0" title="0">{
+                h.CancelRequest()
         }</span>
 }
 
 //export asgi_cancel_request_websocket
 func asgi_cancel_request_websocket(requestID C.uint64_t, reason *C.char, code C.int) <span class="cov0" title="0">{
-        asgiState.RLock()
-        defer asgiState.RUnlock()
-        arh, ok := asgiState.handlers[uint64(requestID)]
-        if ok </span><span class="cov0" title="0">{
-                var reasonText string
-                if reason != nil </span><span class="cov0" title="0">{
-                        defer C.free(unsafe.Pointer(reason))
-                        reasonText = C.GoString(reason)
-                }</span>
-                <span class="cov0" title="0">closeCode := int(code)
-                if arh.websocketState == WS_STARTING </span><span class="cov0" title="0">{
-                        arh.w.WriteHeader(403)
-                        arh.done &lt;- fmt.Errorf("websocket closed: %d '%s'", closeCode, reasonText)
-                }</span> else<span class="cov0" title="0"> if arh.websocketState == WS_CONNECTED </span><span class="cov0" title="0">{
-                        arh.websocketState = WS_DISCONNECTED
-                        closeMessage := websocket.FormatCloseMessage(closeCode, reasonText)
-                        go func() </span><span class="cov0" title="0">{
-                                if arh.websocketConn != nil </span><span class="cov0" title="0">{
-                                        arh.websocketConn.WriteControl(websocket.CloseMessage, closeMessage, time.Now().Add(5*time.Second))
-                                        arh.websocketConn.Close()
-                                        arh.done &lt;- fmt.Errorf("websocket closed: %d '%s'", closeCode, reasonText)
-                                }</span>
-                        }()
-                }
-        }
+        h := asgiState.GetHandler(uint64(requestID))
+        if h != nil </span><span class="cov0" title="0">{
+                h.CancelWebsocket(reason, code)
+        }</span>
 }
 </pre>
 		
