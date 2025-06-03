@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (29.8%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (30.0%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cmd/cli/main.go (0.0%)</option>
 				
@@ -1091,11 +1091,9 @@ func (h *AsgiRequestHandler) DisconnectWebsocket(event *C.AsgiEvent) <span class
 
 func (h *AsgiRequestHandler) ConnectWebsocket(event *C.AsgiEvent) <span class="cov0" title="0">{
         h.websocketState = WS_STARTING
-        pythonMainThread.do(func() </span><span class="cov0" title="0">{
-                C.AsgiEvent_websocket_set_connected(event)
-                C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(0))
-        }</span>)
-}
+        C.AsgiEvent_websocket_set_connected(event)
+        C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(0))
+}</span>
 
 func (h *AsgiRequestHandler) HandleWebsocket(event *C.AsgiEvent) C.uint8_t <span class="cov0" title="0">{
         switch h.websocketState </span>{
@@ -1155,18 +1153,14 @@ func (h *AsgiRequestHandler) UpgradeWebsockets(headers http.Header, event *C.Asg
         if err != nil </span><span class="cov0" title="0">{
                 h.websocketState = WS_DISCONNECTED
                 h.websocketConn.Close()
-                pythonMainThread.do(func() </span><span class="cov0" title="0">{
-                        C.AsgiEvent_websocket_set_disconnected(event)
-                        C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))
-                }</span>)
-                <span class="cov0" title="0">return</span>
-        }
+                C.AsgiEvent_websocket_set_disconnected(event)
+                C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))
+                return
+        }</span>
         <span class="cov0" title="0">h.websocketState = WS_CONNECTED
         h.websocketConn = wsConn
 
-        pythonMainThread.do(func() </span><span class="cov0" title="0">{
-                C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))
-        }</span>)
+        C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))</span>
 }
 
 func (h *AsgiRequestHandler) HandleWebsocketHeaders(statusCode C.int, headers *C.MapKeyVal, event *C.AsgiEvent) <span class="cov0" title="0">{
@@ -1184,10 +1178,8 @@ func (h *AsgiRequestHandler) HandleWebsocketHeaders(statusCode C.int, headers *C
         case WS_STARTING:<span class="cov0" title="0">
                 h.UpgradeWebsockets(wsHeaders, event)</span>
         case WS_DISCONNECTED:<span class="cov0" title="0">
-                pythonMainThread.do(func() </span><span class="cov0" title="0">{
-                        C.AsgiEvent_websocket_set_disconnected(event)
-                        C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))
-                }</span>)
+                C.AsgiEvent_websocket_set_disconnected(event)
+                C.AsgiEvent_set(event, nil, 0, C.uint8_t(0), C.uint8_t(1))</span>
         }
 }
 
