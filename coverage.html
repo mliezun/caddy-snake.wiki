@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (30.1%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (30.0%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cmd/cli/main.go (0.0%)</option>
 				
@@ -900,7 +900,12 @@ var (
         asgiStateOnce sync.Once
 )
 
-var upgrader = websocket.Upgrader{} // use default options
+var upgrader = websocket.Upgrader{
+        // Allow all origins
+        CheckOrigin: func(r *http.Request) bool <span class="cov0" title="0">{
+                return true
+        }</span>,
+}
 
 func getRemoteHostPort(r *http.Request) (string, int) <span class="cov8" title="1">{
         host, port, _ := net.SplitHostPort(r.RemoteAddr)
