@@ -55,11 +55,15 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (30.0%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/caddysnake.go (22.0%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cmd/cli/main.go (0.0%)</option>
 				
-				<option value="file2">github.com/mliezun/caddy-snake/pythonWorker.go (57.1%)</option>
+				<option value="file2">github.com/mliezun/caddy-snake/cmd/experiment/main.go (0.0%)</option>
+				
+				<option value="file3">github.com/mliezun/caddy-snake/cmd/sharedmem/main.go (0.0%)</option>
+				
+				<option value="file4">github.com/mliezun/caddy-snake/pythonWorker.go (0.0%)</option>
 				
 				</select>
 			</div>
@@ -81,6 +85,7 @@ package caddysnake
 import "C"
 import (
         _ "embed"
+        "encoding/json"
         "errors"
         "fmt"
         "io"
@@ -190,6 +195,7 @@ type CaddySnake struct {
         Lifespan   string `json:"lifespan,omitempty"`
         WorkingDir string `json:"working_dir,omitempty"`
         VenvPath   string `json:"venv_path,omitempty"`
+        Workers    int    `json:"workers,omitempty"`
         logger     *zap.Logger
         app        AppServer
 }
@@ -223,6 +229,16 @@ func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span clas
                                         if !d.Args(&amp;f.VenvPath) </span><span class="cov0" title="0">{
                                                 return d.Errf("expected exactly one argument for venv")
                                         }</span>
+                                case "workers":<span class="cov0" title="0">
+                                        var workersStr string
+                                        if !d.Args(&amp;workersStr) </span><span class="cov0" title="0">{
+                                                return d.Errf("expected exactly one argument for workers")
+                                        }</span>
+                                        <span class="cov0" title="0">workers, err := strconv.Atoi(workersStr)
+                                        if err != nil || workers &lt; 1 || workers &gt; 16 </span><span class="cov0" title="0">{
+                                                return d.Errf("workers must be an integer between 1 and 16")
+                                        }</span>
+                                        <span class="cov0" title="0">f.Workers = workers</span>
                                 default:<span class="cov0" title="0">
                                         return d.Errf("unknown subdirective: %s", d.Val())</span>
                                 }
@@ -245,23 +261,68 @@ func (CaddySnake) CaddyModule() caddy.ModuleInfo <span class="cov8" title="1">{
 // Provision sets up the module.
 func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov0" title="0">{
         f.logger = ctx.Logger(f)
-        if f.ModuleWsgi != "" </span><span class="cov0" title="0">{
-                w, err := NewWsgi(f.ModuleWsgi, f.WorkingDir, f.VenvPath)
-                if err != nil </span><span class="cov0" title="0">{
-                        return err
-                }</span>
+        
+        // Default to 1 worker if not specified
+        if f.Workers == 0 </span><span class="cov0" title="0">{
+                f.Workers = 1
+        }</span>
+        
+        <span class="cov0" title="0">if f.ModuleWsgi != "" </span><span class="cov0" title="0">{
+                if f.Workers &gt; 1 </span><span class="cov0" title="0">{
+                        // Use process-based implementation for multiple workers
+                        w, err := NewProcessWsgi(f.ModuleWsgi, f.WorkingDir, f.VenvPath, f.Workers)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return err
+                        }</span>
+                        <span class="cov0" title="0">f.logger.Info("imported process-based wsgi app", 
+                                zap.String("module_wsgi", f.ModuleWsgi), 
+                                zap.String("working_dir", f.WorkingDir), 
+                                zap.String("venv_path", f.VenvPath),
+                                zap.Int("workers", f.Workers))
+                        f.app = w</span>
+                } else<span class="cov0" title="0"> {
+                        // Use thread-based implementation for single worker (backward compatibility)
+                        ensurePythonMainThread()
+                        w, err := NewWsgi(f.ModuleWsgi, f.WorkingDir, f.VenvPath)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return err
+                        }</span>
+                        <span class="cov0" title="0">f.logger.Info("imported thread-based wsgi app", 
+                                zap.String("module_wsgi", f.ModuleWsgi), 
+                                zap.String("working_dir", f.WorkingDir), 
+                                zap.String("venv_path", f.VenvPath))
+                        f.app = w</span>
+                }
+                
                 <span class="cov0" title="0">if f.Lifespan != "" </span><span class="cov0" title="0">{
                         f.logger.Warn("lifespan is only used in ASGI mode", zap.String("lifespan", f.Lifespan))
                 }</span>
-                <span class="cov0" title="0">f.logger.Info("imported wsgi app", zap.String("module_wsgi", f.ModuleWsgi), zap.String("working_dir", f.WorkingDir), zap.String("venv_path", f.VenvPath))
-                f.app = w</span>
         } else<span class="cov0" title="0"> if f.ModuleAsgi != "" </span><span class="cov0" title="0">{
-                var err error
-                f.app, err = NewAsgi(f.ModuleAsgi, f.WorkingDir, f.VenvPath, f.Lifespan == "on", f.logger)
-                if err != nil </span><span class="cov0" title="0">{
-                        return err
-                }</span>
-                <span class="cov0" title="0">f.logger.Info("imported asgi app", zap.String("module_asgi", f.ModuleAsgi), zap.String("working_dir", f.WorkingDir), zap.String("venv_path", f.VenvPath))</span>
+                if f.Workers &gt; 1 </span><span class="cov0" title="0">{
+                        // Use process-based implementation for multiple workers
+                        var err error
+                        f.app, err = NewProcessAsgi(f.ModuleAsgi, f.WorkingDir, f.VenvPath, f.Workers, f.Lifespan == "on", f.logger)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return err
+                        }</span>
+                        <span class="cov0" title="0">f.logger.Info("imported process-based asgi app", 
+                                zap.String("module_asgi", f.ModuleAsgi), 
+                                zap.String("working_dir", f.WorkingDir), 
+                                zap.String("venv_path", f.VenvPath),
+                                zap.Int("workers", f.Workers))</span>
+                } else<span class="cov0" title="0"> {
+                        // Use thread-based implementation for single worker (backward compatibility)
+                        ensurePythonMainThread()
+                        var err error
+                        f.app, err = NewAsgi(f.ModuleAsgi, f.WorkingDir, f.VenvPath, f.Lifespan == "on", f.logger)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return err
+                        }</span>
+                        <span class="cov0" title="0">f.logger.Info("imported thread-based asgi app", 
+                                zap.String("module_asgi", f.ModuleAsgi), 
+                                zap.String("working_dir", f.WorkingDir), 
+                                zap.String("venv_path", f.VenvPath))</span>
+                }
         } else<span class="cov0" title="0"> {
                 return errors.New("asgi or wsgi app needs to be specified")
         }</span>
@@ -389,7 +450,7 @@ func initWsgi() <span class="cov8" title="1">{
 }
 
 func init() <span class="cov8" title="1">{
-        initPythonMainThread()
+        // Don't automatically initialize Python main thread - do it on demand
         caddy.RegisterModule(CaddySnake{})
         httpcaddyfile.RegisterHandlerDirective("python", parsePythonDirective)
         initWsgi()
@@ -1343,6 +1404,354 @@ func asgi_cancel_request_websocket(requestID C.uint64_t, reason *C.char, code C.
                 h.CancelWebsocket(reason, code)
         }</span>
 }
+
+// ProcessWsgi stores a reference to a worker pool for WSGI applications
+type ProcessWsgi struct {
+        pool        *C.WorkerPool
+        wsgiPattern string
+        workers     int
+}
+
+var processWsgiAppCache map[string]*ProcessWsgi = map[string]*ProcessWsgi{}
+
+// NewProcessWsgi creates a new process-based WSGI app
+func NewProcessWsgi(wsgiPattern, workingDir, venvPath string, workers int) (*ProcessWsgi, error) <span class="cov0" title="0">{
+        wsgiState.Lock()
+        defer wsgiState.Unlock()
+
+        cacheKey := fmt.Sprintf("%s:%d", wsgiPattern, workers)
+        if app, ok := processWsgiAppCache[cacheKey]; ok </span><span class="cov0" title="0">{
+                return app, nil
+        }</span>
+
+        <span class="cov0" title="0">if workers &lt;= 0 </span><span class="cov0" title="0">{
+                workers = 1
+        }</span>
+
+        <span class="cov0" title="0">moduleApp := strings.Split(wsgiPattern, ":")
+        if len(moduleApp) != 2 </span><span class="cov0" title="0">{
+                return nil, errors.New("expected pattern $(MODULE_NAME):$(VARIABLE_NAME)")
+        }</span>
+        <span class="cov0" title="0">moduleName := C.CString(moduleApp[0])
+        defer C.free(unsafe.Pointer(moduleName))
+        appName := C.CString(moduleApp[1])
+        defer C.free(unsafe.Pointer(appName))
+
+        var packagesPath *C.char = nil
+        if venvPath != "" </span><span class="cov0" title="0">{
+                sitePackagesPath, err := findSitePackagesInVenv(venvPath)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+                <span class="cov0" title="0">packagesPath = C.CString(sitePackagesPath)
+                defer C.free(unsafe.Pointer(packagesPath))</span>
+        }
+
+        <span class="cov0" title="0">var workingDirPath *C.char = nil
+        if workingDir != "" </span><span class="cov0" title="0">{
+                workingDirAbs, err := findWorkingDirectory(workingDir)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+                <span class="cov0" title="0">workingDirPath = C.CString(workingDirAbs)
+                defer C.free(unsafe.Pointer(workingDirPath))</span>
+        }
+
+        <span class="cov0" title="0">pool := C.worker_pool_create(C.uint32_t(workers), moduleName, appName, workingDirPath, packagesPath, 0)
+        if pool == nil </span><span class="cov0" title="0">{
+                return nil, errors.New("failed to create worker pool")
+        }</span>
+
+        <span class="cov0" title="0">result := &amp;ProcessWsgi{pool, wsgiPattern, workers}
+        processWsgiAppCache[cacheKey] = result
+        return result, nil</span>
+}
+
+// Cleanup deallocates resources used by ProcessWsgi app
+func (m *ProcessWsgi) Cleanup() error <span class="cov0" title="0">{
+        if m.pool != nil </span><span class="cov0" title="0">{
+                wsgiState.Lock()
+                cacheKey := fmt.Sprintf("%s:%d", m.wsgiPattern, m.workers)
+                if _, ok := processWsgiAppCache[cacheKey]; !ok </span><span class="cov0" title="0">{
+                        wsgiState.Unlock()
+                        return nil
+                }</span>
+                <span class="cov0" title="0">delete(processWsgiAppCache, cacheKey)
+                wsgiState.Unlock()
+
+                C.worker_pool_destroy(m.pool)</span>
+        }
+        <span class="cov0" title="0">return nil</span>
+}
+
+// HandleRequest passes request down to Python process via shared memory
+func (m *ProcessWsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov0" title="0">{
+        requestHeaders := buildWsgiHeaders(r)
+        defer requestHeaders.Cleanup()
+
+        body, err := io.ReadAll(r.Body)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        // Serialize request data
+        <span class="cov0" title="0">requestData := map[string]interface{}{
+                "headers": make(map[string]string),
+                "body":    string(body),
+        }
+
+        // Convert headers to map
+        for i := 0; i &lt; requestHeaders.Len(); i++ </span><span class="cov0" title="0">{
+                k, v := requestHeaders.Get(i)
+                requestData["headers"].(map[string]string)[k] = v
+        }</span>
+
+        // Serialize to JSON
+        <span class="cov0" title="0">jsonData, err := json.Marshal(requestData)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        // Create message
+        <span class="cov0" title="0">var msg C.Message
+        *(*C.MessageType)(unsafe.Pointer(&amp;msg)) = C.MSG_TYPE_WSGI_REQUEST
+        msg.request_id = C.uint64_t(wsgiState.Request())
+        msg.data_size = C.uint32_t(len(jsonData))
+        
+        if len(jsonData) &gt; len(msg.data) </span><span class="cov0" title="0">{
+                return errors.New("request data too large")
+        }</span>
+        
+        <span class="cov0" title="0">copy((*[1048576]byte)(unsafe.Pointer(&amp;msg.data[0]))[:len(jsonData)], jsonData)
+
+        // Send request to worker pool
+        workerID := C.worker_pool_send_request(m.pool, &amp;msg)
+        if workerID &lt; 0 </span><span class="cov0" title="0">{
+                return errors.New("failed to send request to worker")
+        }</span>
+
+        // Wait for response
+        <span class="cov0" title="0">var response C.Message
+        if C.worker_pool_receive_response(m.pool, C.uint32_t(workerID), &amp;response) != 0 </span><span class="cov0" title="0">{
+                return errors.New("failed to receive response from worker")
+        }</span>
+
+        // Parse response
+        <span class="cov0" title="0">responseBytes := C.GoBytes(unsafe.Pointer(&amp;response.data[0]), C.int(response.data_size))
+        var responseData map[string]interface{}
+        if err := json.Unmarshal(responseBytes, &amp;responseData); err != nil </span><span class="cov0" title="0">{
+                w.WriteHeader(500)
+                w.Write([]byte("Internal Server Error"))
+                return nil
+        }</span>
+
+        // Write response
+        <span class="cov0" title="0">if statusCode, ok := responseData["status"].(float64); ok </span><span class="cov0" title="0">{
+                w.WriteHeader(int(statusCode))
+        }</span> else<span class="cov0" title="0"> {
+                w.WriteHeader(200)
+        }</span>
+
+        <span class="cov0" title="0">if headers, ok := responseData["headers"].(map[string]interface{}); ok </span><span class="cov0" title="0">{
+                for k, v := range headers </span><span class="cov0" title="0">{
+                        if vStr, ok := v.(string); ok </span><span class="cov0" title="0">{
+                                w.Header().Add(k, vStr)
+                        }</span>
+                }
+        }
+
+        <span class="cov0" title="0">if body, ok := responseData["body"].(string); ok </span><span class="cov0" title="0">{
+                w.Write([]byte(body))
+        }</span>
+
+        <span class="cov0" title="0">return nil</span>
+}
+
+// ProcessAsgi stores a reference to a worker pool for ASGI applications
+type ProcessAsgi struct {
+        pool        *C.WorkerPool
+        asgiPattern string
+        workers     int
+        logger      *zap.Logger
+}
+
+var processAsgiAppCache map[string]*ProcessAsgi = map[string]*ProcessAsgi{}
+
+// NewProcessAsgi creates a new process-based ASGI app
+func NewProcessAsgi(asgiPattern, workingDir, venvPath string, workers int, lifespan bool, logger *zap.Logger) (*ProcessAsgi, error) <span class="cov0" title="0">{
+        shard := asgiState.shardFor(0)
+        shard.Lock()
+        defer shard.Unlock()
+
+        cacheKey := fmt.Sprintf("%s:%d", asgiPattern, workers)
+        if app, ok := processAsgiAppCache[cacheKey]; ok </span><span class="cov0" title="0">{
+                return app, nil
+        }</span>
+
+        <span class="cov0" title="0">if workers &lt;= 0 </span><span class="cov0" title="0">{
+                workers = 1
+        }</span>
+
+        <span class="cov0" title="0">moduleApp := strings.Split(asgiPattern, ":")
+        if len(moduleApp) != 2 </span><span class="cov0" title="0">{
+                return nil, errors.New("expected pattern $(MODULE_NAME):$(VARIABLE_NAME)")
+        }</span>
+        <span class="cov0" title="0">moduleName := C.CString(moduleApp[0])
+        defer C.free(unsafe.Pointer(moduleName))
+        appName := C.CString(moduleApp[1])
+        defer C.free(unsafe.Pointer(appName))
+
+        var packagesPath *C.char = nil
+        if venvPath != "" </span><span class="cov0" title="0">{
+                sitePackagesPath, err := findSitePackagesInVenv(venvPath)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+                <span class="cov0" title="0">packagesPath = C.CString(sitePackagesPath)
+                defer C.free(unsafe.Pointer(packagesPath))</span>
+        }
+
+        <span class="cov0" title="0">var workingDirPath *C.char = nil
+        if workingDir != "" </span><span class="cov0" title="0">{
+                workingDirAbs, err := findWorkingDirectory(workingDir)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+                <span class="cov0" title="0">workingDirPath = C.CString(workingDirAbs)
+                defer C.free(unsafe.Pointer(workingDirPath))</span>
+        }
+
+        <span class="cov0" title="0">pool := C.worker_pool_create(C.uint32_t(workers), moduleName, appName, workingDirPath, packagesPath, 1)
+        if pool == nil </span><span class="cov0" title="0">{
+                return nil, errors.New("failed to create worker pool")
+        }</span>
+
+        <span class="cov0" title="0">result := &amp;ProcessAsgi{pool, asgiPattern, workers, logger}
+        processAsgiAppCache[cacheKey] = result
+        return result, nil</span>
+}
+
+// Cleanup deallocates resources used by ProcessAsgi app
+func (m *ProcessAsgi) Cleanup() error <span class="cov0" title="0">{
+        if m != nil &amp;&amp; m.pool != nil </span><span class="cov0" title="0">{
+                shard := asgiState.shardFor(0)
+                shard.Lock()
+                cacheKey := fmt.Sprintf("%s:%d", m.asgiPattern, m.workers)
+                if _, ok := processAsgiAppCache[cacheKey]; !ok </span><span class="cov0" title="0">{
+                        shard.Unlock()
+                        return nil
+                }</span>
+                <span class="cov0" title="0">delete(processAsgiAppCache, cacheKey)
+                shard.Unlock()
+
+                C.worker_pool_destroy(m.pool)</span>
+        }
+        <span class="cov0" title="0">return nil</span>
+}
+
+// HandleRequest passes request down to Python process via shared memory
+func (m *ProcessAsgi) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov0" title="0">{
+        host, port := getHostPort(r)
+        clientHost, clientPort := getRemoteHostPort(r)
+        websocket := needsWebsocketUpgrade(r)
+
+        requestHeaders, scope, err := buildAsgiHeaders(r, websocket)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov0" title="0">defer requestHeaders.Cleanup()
+        defer scope.Cleanup()
+
+        // Serialize request data
+        requestData := map[string]interface{}{
+                "scope":       make(map[string]interface{}),
+                "headers":     make([][]string, 0),
+                "client":      []interface{}{clientHost, clientPort},
+                "server":      []interface{}{host, port},
+                "websocket":   websocket,
+        }
+
+        // Convert scope to map
+        scopeMap := requestData["scope"].(map[string]interface{})
+        for i := 0; i &lt; scope.Len(); i++ </span><span class="cov0" title="0">{
+                k, v := scope.Get(i)
+                scopeMap[k] = v
+        }</span>
+
+        // Convert headers to slice
+        <span class="cov0" title="0">headersList := requestData["headers"].([][]string)
+        for i := 0; i &lt; requestHeaders.Len(); i++ </span><span class="cov0" title="0">{
+                k, v := requestHeaders.Get(i)
+                headersList = append(headersList, []string{k, v})
+        }</span>
+        <span class="cov0" title="0">requestData["headers"] = headersList
+
+        // Serialize to JSON
+        jsonData, err := json.Marshal(requestData)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+
+        // Create message
+        <span class="cov0" title="0">var msg C.Message
+        *(*C.MessageType)(unsafe.Pointer(&amp;msg)) = C.MSG_TYPE_ASGI_REQUEST
+        msg.request_id = C.uint64_t(atomic.AddUint64(&amp;asgiState.requestCounter, 1))
+        msg.data_size = C.uint32_t(len(jsonData))
+        
+        if len(jsonData) &gt; len(msg.data) </span><span class="cov0" title="0">{
+                return errors.New("request data too large")
+        }</span>
+        
+        <span class="cov0" title="0">copy((*[1048576]byte)(unsafe.Pointer(&amp;msg.data[0]))[:len(jsonData)], jsonData)
+
+        // Send request to worker pool
+        workerID := C.worker_pool_send_request(m.pool, &amp;msg)
+        if workerID &lt; 0 </span><span class="cov0" title="0">{
+                return errors.New("failed to send request to worker")
+        }</span>
+
+        // Wait for response
+        <span class="cov0" title="0">var response C.Message
+        if C.worker_pool_receive_response(m.pool, C.uint32_t(workerID), &amp;response) != 0 </span><span class="cov0" title="0">{
+                return errors.New("failed to receive response from worker")
+        }</span>
+
+        // Parse response
+        <span class="cov0" title="0">responseBytes := C.GoBytes(unsafe.Pointer(&amp;response.data[0]), C.int(response.data_size))
+        var responseData map[string]interface{}
+        if err := json.Unmarshal(responseBytes, &amp;responseData); err != nil </span><span class="cov0" title="0">{
+                w.WriteHeader(500)
+                m.logger.Debug("Failed to parse response", zap.Error(err))
+                return nil
+        }</span>
+
+        // Write response based on type
+        <span class="cov0" title="0">if responseType, ok := responseData["type"].(string); ok </span><span class="cov0" title="0">{
+                switch responseType </span>{
+                case "http.response.start":<span class="cov0" title="0">
+                        if statusCode, ok := responseData["status"].(float64); ok </span><span class="cov0" title="0">{
+                                w.WriteHeader(int(statusCode))
+                        }</span>
+                        <span class="cov0" title="0">if headers, ok := responseData["headers"].([]interface{}); ok </span><span class="cov0" title="0">{
+                                for _, header := range headers </span><span class="cov0" title="0">{
+                                        if headerPair, ok := header.([]interface{}); ok &amp;&amp; len(headerPair) == 2 </span><span class="cov0" title="0">{
+                                                if k, ok := headerPair[0].(string); ok </span><span class="cov0" title="0">{
+                                                        if v, ok := headerPair[1].(string); ok </span><span class="cov0" title="0">{
+                                                                w.Header().Add(k, v)
+                                                        }</span>
+                                                }
+                                        }
+                                }
+                        }
+                case "http.response.body":<span class="cov0" title="0">
+                        if body, ok := responseData["body"].(string); ok </span><span class="cov0" title="0">{
+                                w.Write([]byte(body))
+                        }</span>
+                }
+        }
+
+        <span class="cov0" title="0">return nil</span>
+}
 </pre>
 		
 		<pre class="file" id="file1" style="display: none">package main
@@ -1553,7 +1962,170 @@ func pythonServer(server_type string, fs caddycmd.Flags) (int, error) <span clas
 }
 </pre>
 		
-		<pre class="file" id="file2" style="display: none">package caddysnake
+		<pre class="file" id="file2" style="display: none">package main
+
+// #cgo pkg-config: python3-embed
+// #include "experiment.c"
+import "C"
+import (
+        _ "embed"
+        "fmt"
+        "runtime"
+        "sync"
+        "time"
+        "unsafe"
+)
+
+//go:embed experiment.py
+var experiment string
+
+type PythonMainThread struct {
+        main chan func()
+}
+
+var pythonMainThreadOnce = sync.Once{}
+var pythonMainThread *PythonMainThread = nil
+
+func initPythonMainThread() <span class="cov0" title="0">{
+        pythonMainThreadOnce.Do(func() </span><span class="cov0" title="0">{
+                pythonMainThread = &amp;PythonMainThread{
+                        main: make(chan func()),
+                }
+                go pythonMainThread.start()
+        }</span>)
+}
+
+func (p *PythonMainThread) start() <span class="cov0" title="0">{
+        runtime.LockOSThread()
+
+        C.Py_init_experiment_v2(C.CString(experiment))
+
+        for f := range p.main </span><span class="cov0" title="0">{
+                f()
+        }</span>
+}
+
+func (p *PythonMainThread) do(f func()) <span class="cov0" title="0">{
+        done := make(chan bool, 1)
+        p.main &lt;- func() </span><span class="cov0" title="0">{
+                f()
+                done &lt;- true
+        }</span>
+        <span class="cov0" title="0">&lt;-done</span>
+}
+
+func mainv3() <span class="cov0" title="0">{
+        initPythonMainThread()
+        time.Sleep(time.Minute)
+}</span>
+
+func mainv2() <span class="cov0" title="0">{
+        initPythonMainThread()
+        // time.Sleep(time.Minute)
+        sizes := []C.size_t{16, 64, 256, 1024, 4096, 4096 * 4, 4096 * 4 * 4, 4096 * 4 * 4 * 4}
+        locks := make([]sync.Mutex, 4)
+        var wg sync.WaitGroup
+        for _, size := range sizes </span><span class="cov0" title="0">{
+                start := time.Now()
+                for ix := range 10000 </span><span class="cov0" title="0">{
+                        wg.Add(1)
+                        go func(ix int) </span><span class="cov0" title="0">{
+                                cBuf := (*C.char)(C.malloc(size))
+                                buffer := unsafe.Slice((*byte)(unsafe.Pointer(cBuf)), size)
+                                for i := range size </span><span class="cov0" title="0">{
+                                        buffer[i] = byte('A' + i%26)
+                                }</span>
+                                <span class="cov0" title="0">locks[ix%4].Lock()
+                                C.go_send_message(cBuf, size, C.int(ix))
+                                locks[ix%4].Unlock()
+                                C.free(unsafe.Pointer(cBuf))
+                                wg.Done()</span>
+                        }(ix)
+                }
+                <span class="cov0" title="0">wg.Wait()
+                fmt.Println("size", size, "duration", time.Since(start))</span>
+        }
+}
+
+func mainv1() <span class="cov0" title="0">{
+        initPythonMainThread()
+        // time.Sleep(time.Minute)
+        var wg sync.WaitGroup
+        sizes := []C.size_t{16, 64, 256, 1024, 4096, 4096 * 4, 4096 * 4 * 4, 4096 * 4 * 4 * 4}
+        for _, size := range sizes </span><span class="cov0" title="0">{
+                start := time.Now()
+                for ix := range 10000 </span><span class="cov0" title="0">{
+                        wg.Add(1)
+                        go func(ix int) </span><span class="cov0" title="0">{
+                                cBuf := (*C.char)(C.malloc(size))
+                                buffer := unsafe.Slice((*byte)(unsafe.Pointer(cBuf)), size)
+                                for i := range size </span><span class="cov0" title="0">{
+                                        buffer[i] = byte('A' + i%26)
+                                }</span>
+                                <span class="cov0" title="0">msgTo := ix % 4
+                                switch msgTo </span>{
+                                case 0:<span class="cov0" title="0">
+                                        pythonMainThread.do(func() </span><span class="cov0" title="0">{
+                                                C.send_message(cBuf, size)
+                                        }</span>)
+                                case 1:<span class="cov0" title="0">
+                                        pythonMainThread.do(func() </span><span class="cov0" title="0">{
+                                                C.send_message2(cBuf, size)
+                                        }</span>)
+                                case 2:<span class="cov0" title="0">
+                                        pythonMainThread.do(func() </span><span class="cov0" title="0">{
+                                                C.send_message3(cBuf, size)
+                                        }</span>)
+                                case 3:<span class="cov0" title="0">
+                                        pythonMainThread.do(func() </span><span class="cov0" title="0">{
+                                                C.send_message4(cBuf, size)
+                                        }</span>)
+                                }
+                                <span class="cov0" title="0">C.free(unsafe.Pointer(cBuf))
+                                wg.Done()</span>
+                        }(ix)
+                }
+                <span class="cov0" title="0">wg.Wait()
+                fmt.Println("size", size, "duration", time.Since(start))</span>
+        }
+}
+
+func main() <span class="cov0" title="0">{
+        mainv2()
+}</span>
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">package main
+
+// #cgo pkg-config: python3-embed
+// #include "sharedmem.c"
+import "C"
+import (
+        "fmt"
+        "time"
+)
+
+func main() <span class="cov0" title="0">{
+        qctx := C.setup_queue()
+        buffer := C.malloc(C.MSG_SIZE * C.sizeof_char)
+        start := time.Now()
+        for i := 0; i &lt; int(C.MSG_COUNT); i++ </span><span class="cov0" title="0">{
+                C.produce_message(qctx, (*C.uint8_t)(buffer))
+        }</span>
+        <span class="cov0" title="0">C.cleanup_queue(qctx)
+        end := time.Now()
+        fmt.Printf("Time taken: %v\n", end.Sub(start))
+        // C.MSG_COUNT * C.MSG_SIZE is the amount of bytes passed on each message
+        // calculate the total amount of bytes passed on each message
+        totalBytes := int64(C.MSG_COUNT) * int64(C.MSG_SIZE)
+        fmt.Printf("Total bytes passed: %d\n", totalBytes)
+        // Calculate throughput in megabytes per second
+        throughput := float64(totalBytes) / float64(end.Sub(start).Seconds()) / 1e6
+        fmt.Printf("Throughput: %.2f MB/second\n", throughput)</span>
+}
+</pre>
+		
+		<pre class="file" id="file4" style="display: none">package caddysnake
 
 // #cgo pkg-config: python3-embed
 // #include "caddysnake.h"
@@ -1571,8 +2143,9 @@ type PythonMainThread struct {
 var pythonMainThreadOnce = sync.Once{}
 var pythonMainThread *PythonMainThread = nil
 
-func initPythonMainThread() <span class="cov8" title="1">{
-        pythonMainThreadOnce.Do(func() </span><span class="cov8" title="1">{
+// initPythonMainThread initializes the thread-based Python worker for backward compatibility
+func initPythonMainThread() <span class="cov0" title="0">{
+        pythonMainThreadOnce.Do(func() </span><span class="cov0" title="0">{
                 pythonMainThread = &amp;PythonMainThread{
                         main: make(chan func()),
                 }
@@ -1580,7 +2153,7 @@ func initPythonMainThread() <span class="cov8" title="1">{
         }</span>)
 }
 
-func (p *PythonMainThread) start() <span class="cov8" title="1">{
+func (p *PythonMainThread) start() <span class="cov0" title="0">{
         runtime.LockOSThread()
 
         setupPy := C.CString(caddysnake_py)
@@ -1599,6 +2172,19 @@ func (p *PythonMainThread) do(f func()) <span class="cov0" title="0">{
                 done &lt;- true
         }</span>
         <span class="cov0" title="0">&lt;-done</span>
+}
+
+// isPythonMainThreadInitialized checks if the main thread is initialized
+func isPythonMainThreadInitialized() bool <span class="cov0" title="0">{
+        return pythonMainThread != nil
+}</span>
+
+// ensurePythonMainThread initializes the main thread if not already done
+// This is used for backward compatibility when workers=1
+func ensurePythonMainThread() <span class="cov0" title="0">{
+        if !isPythonMainThreadInitialized() </span><span class="cov0" title="0">{
+                initPythonMainThread()
+        }</span>
 }
 </pre>
 		
