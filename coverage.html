@@ -96,6 +96,7 @@ import (
         "os"
         "path/filepath"
         "regexp"
+        "runtime"
         "strconv"
         "strings"
         "sync"
@@ -261,12 +262,12 @@ func (CaddySnake) CaddyModule() caddy.ModuleInfo <span class="cov8" title="1">{
 // Provision sets up the module.
 func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov0" title="0">{
         f.logger = ctx.Logger(f)
-        
-        // Default to 1 worker if not specified
+
+        // Default to GOMAXPROCS workers if not specified
         if f.Workers == 0 </span><span class="cov0" title="0">{
-                f.Workers = 1
+                f.Workers = runtime.GOMAXPROCS(0)
         }</span>
-        
+
         <span class="cov0" title="0">if f.ModuleWsgi != "" </span><span class="cov0" title="0">{
                 if f.Workers &gt; 1 </span><span class="cov0" title="0">{
                         // Use process-based implementation for multiple workers
@@ -274,9 +275,9 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov0" title
                         if err != nil </span><span class="cov0" title="0">{
                                 return err
                         }</span>
-                        <span class="cov0" title="0">f.logger.Info("imported process-based wsgi app", 
-                                zap.String("module_wsgi", f.ModuleWsgi), 
-                                zap.String("working_dir", f.WorkingDir), 
+                        <span class="cov0" title="0">f.logger.Info("imported process-based wsgi app",
+                                zap.String("module_wsgi", f.ModuleWsgi),
+                                zap.String("working_dir", f.WorkingDir),
                                 zap.String("venv_path", f.VenvPath),
                                 zap.Int("workers", f.Workers))
                         f.app = w</span>
@@ -287,13 +288,13 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov0" title
                         if err != nil </span><span class="cov0" title="0">{
                                 return err
                         }</span>
-                        <span class="cov0" title="0">f.logger.Info("imported thread-based wsgi app", 
-                                zap.String("module_wsgi", f.ModuleWsgi), 
-                                zap.String("working_dir", f.WorkingDir), 
+                        <span class="cov0" title="0">f.logger.Info("imported thread-based wsgi app",
+                                zap.String("module_wsgi", f.ModuleWsgi),
+                                zap.String("working_dir", f.WorkingDir),
                                 zap.String("venv_path", f.VenvPath))
                         f.app = w</span>
                 }
-                
+
                 <span class="cov0" title="0">if f.Lifespan != "" </span><span class="cov0" title="0">{
                         f.logger.Warn("lifespan is only used in ASGI mode", zap.String("lifespan", f.Lifespan))
                 }</span>
@@ -305,9 +306,9 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov0" title
                         if err != nil </span><span class="cov0" title="0">{
                                 return err
                         }</span>
-                        <span class="cov0" title="0">f.logger.Info("imported process-based asgi app", 
-                                zap.String("module_asgi", f.ModuleAsgi), 
-                                zap.String("working_dir", f.WorkingDir), 
+                        <span class="cov0" title="0">f.logger.Info("imported process-based asgi app",
+                                zap.String("module_asgi", f.ModuleAsgi),
+                                zap.String("working_dir", f.WorkingDir),
                                 zap.String("venv_path", f.VenvPath),
                                 zap.Int("workers", f.Workers))</span>
                 } else<span class="cov0" title="0"> {
@@ -318,9 +319,9 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov0" title
                         if err != nil </span><span class="cov0" title="0">{
                                 return err
                         }</span>
-                        <span class="cov0" title="0">f.logger.Info("imported thread-based asgi app", 
-                                zap.String("module_asgi", f.ModuleAsgi), 
-                                zap.String("working_dir", f.WorkingDir), 
+                        <span class="cov0" title="0">f.logger.Info("imported thread-based asgi app",
+                                zap.String("module_asgi", f.ModuleAsgi),
+                                zap.String("working_dir", f.WorkingDir),
                                 zap.String("venv_path", f.VenvPath))</span>
                 }
         } else<span class="cov0" title="0"> {
@@ -1517,11 +1518,11 @@ func (m *ProcessWsgi) HandleRequest(w http.ResponseWriter, r *http.Request) erro
         *(*C.MessageType)(unsafe.Pointer(&amp;msg)) = C.MSG_TYPE_WSGI_REQUEST
         msg.request_id = C.uint64_t(wsgiState.Request())
         msg.data_size = C.uint32_t(len(jsonData))
-        
+
         if len(jsonData) &gt; len(msg.data) </span><span class="cov0" title="0">{
                 return errors.New("request data too large")
         }</span>
-        
+
         <span class="cov0" title="0">copy((*[1048576]byte)(unsafe.Pointer(&amp;msg.data[0]))[:len(jsonData)], jsonData)
 
         // Send request to worker pool
@@ -1664,11 +1665,11 @@ func (m *ProcessAsgi) HandleRequest(w http.ResponseWriter, r *http.Request) erro
 
         // Serialize request data
         requestData := map[string]interface{}{
-                "scope":       make(map[string]interface{}),
-                "headers":     make([][]string, 0),
-                "client":      []interface{}{clientHost, clientPort},
-                "server":      []interface{}{host, port},
-                "websocket":   websocket,
+                "scope":     make(map[string]interface{}),
+                "headers":   make([][]string, 0),
+                "client":    []interface{}{clientHost, clientPort},
+                "server":    []interface{}{host, port},
+                "websocket": websocket,
         }
 
         // Convert scope to map
@@ -1697,11 +1698,11 @@ func (m *ProcessAsgi) HandleRequest(w http.ResponseWriter, r *http.Request) erro
         *(*C.MessageType)(unsafe.Pointer(&amp;msg)) = C.MSG_TYPE_ASGI_REQUEST
         msg.request_id = C.uint64_t(atomic.AddUint64(&amp;asgiState.requestCounter, 1))
         msg.data_size = C.uint32_t(len(jsonData))
-        
+
         if len(jsonData) &gt; len(msg.data) </span><span class="cov0" title="0">{
                 return errors.New("request data too large")
         }</span>
-        
+
         <span class="cov0" title="0">copy((*[1048576]byte)(unsafe.Pointer(&amp;msg.data[0]))[:len(jsonData)], jsonData)
 
         // Send request to worker pool
