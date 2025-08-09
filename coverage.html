@@ -400,11 +400,11 @@ func init() <span class="cov8" title="1">{
 // findSitePackagesInVenv searches for the site-packages directory in a given venv.
 // It returns the absolute path to the site-packages directory if found, or an error otherwise.
 func findSitePackagesInVenv(venvPath string) (string, error) <span class="cov8" title="1">{
-        libPath := filepath.Join(venvPath, "lib")
         var sitePackagesPath string
         if runtime.GOOS == "windows" </span><span class="cov0" title="0">{
                 sitePackagesPath = filepath.Join(venvPath, "Lib\\site-packages")
         }</span> else<span class="cov8" title="1"> {
+                libPath := filepath.Join(venvPath, "lib")
                 pythonDir, err := findPythonDirectory(libPath)
                 if err != nil </span><span class="cov8" title="1">{
                         return "", err
