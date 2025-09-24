@@ -57,7 +57,7 @@
 				
 				<option value="file0">github.com/mliezun/caddy-snake/asgi.go (10.9%)</option>
 				
-				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (29.4%)</option>
+				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (28.5%)</option>
 				
 				<option value="file2">github.com/mliezun/caddy-snake/cmd/cli/main.go (0.0%)</option>
 				
@@ -790,6 +790,7 @@ import (
         "net/http/httputil"
         "os"
         "os/exec"
+        "os/signal"
         "path/filepath"
         "regexp"
         "runtime"
@@ -1171,11 +1172,23 @@ func cmdPythonWorker(fs caddycmd.Flags) (int, error) <span class="cov0" title="0
                 handler.HandleRequest(w, r)
         }</span>)
 
-        // Serve HTTP over the Unix socket
-        <span class="cov0" title="0">err = http.Serve(listener, nil)
-        if err != nil </span><span class="cov0" title="0">{
-                return caddy.ExitCodeFailedStartup, err
-        }</span>
+        <span class="cov0" title="0">cancelChan := make(chan os.Signal, 1)
+        errChan := make(chan error, 1)
+        // catch SIGETRM or SIGINTERRUPT
+        signal.Notify(cancelChan, syscall.SIGTERM, syscall.SIGINT)
+        go func() </span><span class="cov0" title="0">{
+                // Serve HTTP over the Unix socket
+                err = http.Serve(listener, nil)
+                if err != nil </span><span class="cov0" title="0">{
+                        errChan &lt;- err
+                }</span>
+        }()
+        <span class="cov0" title="0">select </span>{
+        case &lt;-cancelChan:<span class="cov0" title="0">
+                listener.Close()</span>
+        case err := &lt;-errChan:<span class="cov0" title="0">
+                return caddy.ExitCodeFailedStartup, err</span>
+        }
 
         <span class="cov0" title="0">return 0, nil</span>
 }
