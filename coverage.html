@@ -57,7 +57,7 @@
 				
 				<option value="file0">github.com/mliezun/caddy-snake/asgi.go (10.9%)</option>
 				
-				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (28.5%)</option>
+				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (27.0%)</option>
 				
 				<option value="file2">github.com/mliezun/caddy-snake/cmd/cli/main.go (0.0%)</option>
 				
@@ -886,14 +886,15 @@ type AppServer interface {
 
 // CaddySnake module that communicates with a Python app
 type CaddySnake struct {
-        ModuleWsgi string `json:"module_wsgi,omitempty"`
-        ModuleAsgi string `json:"module_asgi,omitempty"`
-        Lifespan   string `json:"lifespan,omitempty"`
-        WorkingDir string `json:"working_dir,omitempty"`
-        VenvPath   string `json:"venv_path,omitempty"`
-        Workers    string `json:"workers,omitempty"`
-        logger     *zap.Logger
-        app        AppServer
+        ModuleWsgi     string `json:"module_wsgi,omitempty"`
+        ModuleAsgi     string `json:"module_asgi,omitempty"`
+        Lifespan       string `json:"lifespan,omitempty"`
+        WorkingDir     string `json:"working_dir,omitempty"`
+        VenvPath       string `json:"venv_path,omitempty"`
+        Workers        string `json:"workers,omitempty"`
+        WorkersRuntime string `json:"workers_runtime,omitempty"`
+        logger         *zap.Logger
+        app            AppServer
 }
 
 // UnmarshalCaddyfile implements caddyfile.Unmarshaler.
@@ -929,6 +930,10 @@ func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span clas
                                         if !d.Args(&amp;f.Workers) </span><span class="cov0" title="0">{
                                                 return d.Errf("expected exactly one argument for workers")
                                         }</span>
+                                case "workers_runtime":<span class="cov0" title="0">
+                                        if !d.Args(&amp;f.WorkersRuntime) || (f.WorkersRuntime != "thread" &amp;&amp; f.WorkersRuntime != "process") </span><span class="cov0" title="0">{
+                                                return d.Errf("expected exactly one argument for workers_runtime: thread|process")
+                                        }</span>
                                 default:<span class="cov0" title="0">
                                         return d.Errf("unknown subdirective: %s", d.Val())</span>
                                 }
@@ -956,8 +961,21 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov0" title
         if workers &lt;= 0 </span><span class="cov0" title="0">{
                 workers = runtime.GOMAXPROCS(0)
         }</span>
+        <span class="cov0" title="0">workersRuntime := f.WorkersRuntime
+        if workersRuntime == "" &amp;&amp; runtime.GOOS != "windows" </span><span class="cov0" title="0">{
+                f.logger.Info("workers_runtime not specified, using process", zap.String("workers_runtime", workersRuntime))
+                workersRuntime = "process"
+        }</span>
+        <span class="cov0" title="0">if workersRuntime != "thread" &amp;&amp; runtime.GOOS == "windows" </span><span class="cov0" title="0">{
+                f.logger.Warn("workers_runtime forced to thread on windows", zap.String("workers_runtime", workersRuntime))
+                workersRuntime = "thread"
+        }</span>
+        <span class="cov0" title="0">if workersRuntime == "thread" &amp;&amp; workers &gt; 1 </span><span class="cov0" title="0">{
+                f.logger.Warn("workers attribute is ignored when workers_runtime is thread, only 1 worker will be used", zap.String("workers_runtime", workersRuntime), zap.Int("workers", workers))
+                workers = 1
+        }</span>
         <span class="cov0" title="0">if f.ModuleWsgi != "" </span><span class="cov0" title="0">{
-                if workers == 100 </span><span class="cov0" title="0">{
+                if workersRuntime == "thread" </span><span class="cov0" title="0">{
                         initPythonMainThread()
                         initWsgi()
                         f.app, err = NewWsgi(f.ModuleWsgi, f.WorkingDir, f.VenvPath)
@@ -971,11 +989,11 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov0" title
                         }</span>
                 }
                 <span class="cov0" title="0">if f.Lifespan != "" </span><span class="cov0" title="0">{
-                        f.logger.Warn("lifespan is only used in ASGI mode", zap.String("lifespan", f.Lifespan))
+                        f.logger.Warn("lifespan attribute is ignored in WSGI mode", zap.String("lifespan", f.Lifespan))
                 }</span>
-                <span class="cov0" title="0">f.logger.Info("imported wsgi app", zap.String("module_wsgi", f.ModuleWsgi), zap.String("working_dir", f.WorkingDir), zap.String("venv_path", f.VenvPath))</span>
+                <span class="cov0" title="0">f.logger.Info("serving wsgi app", zap.String("module_wsgi", f.ModuleWsgi), zap.String("working_dir", f.WorkingDir), zap.String("venv_path", f.VenvPath))</span>
         } else<span class="cov0" title="0"> if f.ModuleAsgi != "" </span><span class="cov0" title="0">{
-                if workers == 100 </span><span class="cov0" title="0">{
+                if workersRuntime == "thread" </span><span class="cov0" title="0">{
                         initPythonMainThread()
                         initAsgi()
                         f.app, err = NewAsgi(f.ModuleAsgi, f.WorkingDir, f.VenvPath, f.Lifespan == "on", f.logger)
@@ -988,7 +1006,7 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov0" title
                                 return err
                         }</span>
                 }
-                <span class="cov0" title="0">f.logger.Info("imported asgi app", zap.String("module_asgi", f.ModuleAsgi), zap.String("working_dir", f.WorkingDir), zap.String("venv_path", f.VenvPath))</span>
+                <span class="cov0" title="0">f.logger.Info("serving asgi app", zap.String("module_asgi", f.ModuleAsgi), zap.String("working_dir", f.WorkingDir), zap.String("venv_path", f.VenvPath))</span>
         } else<span class="cov0" title="0"> {
                 return errors.New("asgi or wsgi app needs to be specified")
         }</span>
@@ -1159,9 +1177,10 @@ func cmdPythonWorker(fs caddycmd.Flags) (int, error) <span class="cov0" title="0
         if _, err := os.Stat(socket); err == nil </span><span class="cov0" title="0">{
                 os.Remove(socket)
         }</span>
+        <span class="cov0" title="0">defer os.Remove(socket)
 
         // Listen on the Unix domain socket
-        <span class="cov0" title="0">listener, err := net.Listen("unix", socket)
+        listener, err := net.Listen("unix", socket)
         if err != nil </span><span class="cov0" title="0">{
                 return caddy.ExitCodeFailedStartup, err
         }</span>
