@@ -57,7 +57,7 @@
 				
 				<option value="file0">github.com/mliezun/caddy-snake/asgi.go (10.9%)</option>
 				
-				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (27.0%)</option>
+				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (25.7%)</option>
 				
 				<option value="file2">github.com/mliezun/caddy-snake/cmd/cli/main.go (0.0%)</option>
 				
@@ -796,6 +796,7 @@ import (
         "runtime"
         "strconv"
         "syscall"
+        "time"
         "unsafe"
 
         "github.com/caddyserver/caddy/v2"
@@ -1090,7 +1091,7 @@ func (w *PythonWorker) Start() error <span class="cov0" title="0">{
 
         <span class="cov0" title="0">w.Transport = &amp;http.Transport{
                 DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) </span><span class="cov0" title="0">{
-                        return net.Dial("unix", w.Socket.Name())
+                        return w.dialWithRetry(ctx, network, addr)
                 }</span>,
         }
         <span class="cov0" title="0">w.Proxy = &amp;httputil.ReverseProxy{
@@ -1120,6 +1121,37 @@ func (w *PythonWorker) Start() error <span class="cov0" title="0">{
         w.Cmd.Stderr = os.Stderr
 
         return w.Cmd.Start()</span>
+}
+
+// dialWithRetry attempts to establish a connection with retry logic
+func (w *PythonWorker) dialWithRetry(ctx context.Context, network, addr string) (net.Conn, error) <span class="cov0" title="0">{
+        const maxRetries = 5
+        const baseDelay = 100 * time.Millisecond
+
+        for attempt := 0; attempt &lt; maxRetries; attempt++ </span><span class="cov0" title="0">{
+                conn, err := net.Dial("unix", w.Socket.Name())
+                if err == nil </span><span class="cov0" title="0">{
+                        return conn, nil
+                }</span>
+
+                // If this is the last attempt, return the error
+                <span class="cov0" title="0">if attempt == maxRetries-1 </span><span class="cov0" title="0">{
+                        return nil, fmt.Errorf("failed to connect after %d attempts: %w", maxRetries, err)
+                }</span>
+
+                // Calculate delay with exponential backoff
+                <span class="cov0" title="0">delay := baseDelay * time.Duration(1&lt;&lt;attempt) // 100ms, 200ms, 400ms
+
+                // Check if context is cancelled
+                select </span>{
+                case &lt;-ctx.Done():<span class="cov0" title="0">
+                        return nil, ctx.Err()</span>
+                case &lt;-time.After(delay):<span class="cov0" title="0"></span>
+                        // Continue to next attempt
+                }
+        }
+
+        <span class="cov0" title="0">return nil, fmt.Errorf("unexpected error in dialWithRetry")</span>
 }
 
 func (w *PythonWorker) Cleanup() error <span class="cov0" title="0">{
