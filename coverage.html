@@ -57,7 +57,7 @@
 				
 				<option value="file0">github.com/mliezun/caddy-snake/asgi.go (10.9%)</option>
 				
-				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (25.7%)</option>
+				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (20.3%)</option>
 				
 				<option value="file2">github.com/mliezun/caddy-snake/cmd/cli/main.go (0.0%)</option>
 				
@@ -783,8 +783,10 @@ import "C"
 import (
         "context"
         _ "embed"
+        "encoding/json"
         "errors"
         "fmt"
+        "log"
         "net"
         "net/http"
         "net/http/httputil"
@@ -795,17 +797,26 @@ import (
         "regexp"
         "runtime"
         "strconv"
+        "strings"
         "syscall"
         "time"
         "unsafe"
 
         "github.com/caddyserver/caddy/v2"
+        "github.com/caddyserver/caddy/v2/caddyconfig"
         "github.com/caddyserver/caddy/v2/caddyconfig/caddyfile"
         "github.com/caddyserver/caddy/v2/caddyconfig/httpcaddyfile"
         caddycmd "github.com/caddyserver/caddy/v2/cmd"
         "github.com/caddyserver/caddy/v2/modules/caddyhttp"
+        "github.com/caddyserver/certmagic"
         "github.com/spf13/cobra"
         "go.uber.org/zap"
+        "go.uber.org/zap/zapcore"
+
+        "github.com/caddyserver/caddy/v2/modules/caddyhttp/encode"
+        _ "github.com/caddyserver/caddy/v2/modules/caddyhttp/encode/gzip"
+        _ "github.com/caddyserver/caddy/v2/modules/caddyhttp/encode/zstd"
+        _ "github.com/caddyserver/caddy/v2/modules/caddyhttp/fileserver"
 )
 
 //go:embed caddysnake.py
@@ -1285,7 +1296,7 @@ func init() <span class="cov8" title="1">{
         caddycmd.RegisterCommand(caddycmd.Command{
                 Name:  "python-worker",
                 Usage: "[--interface asgi|wsgi] [--app &lt;module&gt;] [--working-dir &lt;dir&gt;] [--venv &lt;dir&gt;] [--lifespan on|off] [--socket &lt;socket&gt;]",
-                Short: "Spins up a Python worker",
+                Short: "Spins up a Python worker (used internally by caddy-snake)",
                 Long: `
 A Python worker designed for ASGI and WSGI apps.
 `,
@@ -1299,111 +1310,7 @@ A Python worker designed for ASGI and WSGI apps.
                         cmd.RunE = caddycmd.WrapCommandFuncForCobra(cmdPythonWorker)
                 }</span>,
         })
-}
-
-// findSitePackagesInVenv searches for the site-packages directory in a given venv.
-// It returns the absolute path to the site-packages directory if found, or an error otherwise.
-func findSitePackagesInVenv(venvPath string) (string, error) <span class="cov8" title="1">{
-        var sitePackagesPath string
-        if runtime.GOOS == "windows" </span><span class="cov0" title="0">{
-                sitePackagesPath = filepath.Join(venvPath, "Lib\\site-packages")
-        }</span> else<span class="cov8" title="1"> {
-                libPath := filepath.Join(venvPath, "lib")
-                pythonDir, err := findPythonDirectory(libPath)
-                if err != nil </span><span class="cov8" title="1">{
-                        return "", err
-                }</span>
-                <span class="cov8" title="1">sitePackagesPath = filepath.Join(libPath, pythonDir, "site-packages")</span>
-        }
-        <span class="cov8" title="1">fileInfo, err := os.Stat(sitePackagesPath)
-        if err != nil </span><span class="cov8" title="1">{
-                if os.IsNotExist(err) </span><span class="cov8" title="1">{
-                        return "", fmt.Errorf("site-packages directory does not exist in: %s", sitePackagesPath)
-                }</span>
-                <span class="cov0" title="0">return "", err</span>
-        }
-        <span class="cov8" title="1">if !fileInfo.IsDir() </span><span class="cov0" title="0">{
-                return "", fmt.Errorf("found site-packages is not a directory: %s", sitePackagesPath)
-        }</span>
-        <span class="cov8" title="1">return sitePackagesPath, nil</span>
-}
-
-// findWorkingDirectory checks if the directory exists and returns the absolute path
-func findWorkingDirectory(workingDir string) (string, error) <span class="cov8" title="1">{
-        workingDirAbs, err := filepath.Abs(workingDir)
-        if err != nil </span><span class="cov0" title="0">{
-                return "", err
-        }</span>
-        <span class="cov8" title="1">fileInfo, err := os.Stat(workingDirAbs)
-        if err != nil </span><span class="cov8" title="1">{
-                if os.IsNotExist(err) </span><span class="cov8" title="1">{
-                        return "", fmt.Errorf("working_dir directory does not exist in: %s", workingDirAbs)
-                }</span>
-                <span class="cov0" title="0">return "", err</span>
-        }
-        <span class="cov8" title="1">if !fileInfo.IsDir() </span><span class="cov8" title="1">{
-                return "", fmt.Errorf("working_dir is not a directory: %s", workingDirAbs)
-        }</span>
-        <span class="cov8" title="1">return workingDirAbs, nil</span>
-}
-
-// findPythonDirectory searches for a directory that matches "python3.*" inside the given libPath.
-func findPythonDirectory(libPath string) (string, error) <span class="cov8" title="1">{
-        var pythonDir string
-        found := false
-        filepath.Walk(libPath, func(path string, info os.FileInfo, err error) error </span><span class="cov8" title="1">{
-                if err != nil </span><span class="cov8" title="1">{
-                        return err
-                }</span>
-                <span class="cov8" title="1">if !info.IsDir() || found </span><span class="cov0" title="0">{
-                        return nil
-                }</span>
-                <span class="cov8" title="1">matched, _ := regexp.MatchString(`python3\..*`, info.Name())
-                if matched </span><span class="cov8" title="1">{
-                        pythonDir = info.Name()
-                        found = true
-                        // Use an error to stop walking the directory tree
-                        return errors.New("python directory found")
-                }</span>
-                <span class="cov8" title="1">return nil</span>
-        })
-        <span class="cov8" title="1">if !found || pythonDir == "" </span><span class="cov8" title="1">{
-                return "", errors.New("unable to find a python3.* directory in the venv")
-        }</span>
-        <span class="cov8" title="1">return pythonDir, nil</span>
-}
-</pre>
-		
-		<pre class="file" id="file2" style="display: none">package main
-
-import (
-        "encoding/json"
-        "errors"
-        "log"
-        "os"
-        "strconv"
-        "strings"
-        "time"
-
-        "github.com/caddyserver/caddy/v2"
-        "github.com/caddyserver/caddy/v2/caddyconfig"
-        caddycmd "github.com/caddyserver/caddy/v2/cmd"
-        "github.com/caddyserver/caddy/v2/modules/caddyhttp"
-        "github.com/caddyserver/certmagic"
-        caddysnake "github.com/mliezun/caddy-snake"
-        "github.com/spf13/cobra"
-        "go.uber.org/zap/zapcore"
-
-        // plug in Caddy modules here
-
-        "github.com/caddyserver/caddy/v2/modules/caddyhttp/encode"
-        _ "github.com/caddyserver/caddy/v2/modules/caddyhttp/encode/gzip"
-        _ "github.com/caddyserver/caddy/v2/modules/caddyhttp/encode/zstd"
-        _ "github.com/caddyserver/caddy/v2/modules/caddyhttp/fileserver"
-)
-
-func main() <span class="cov0" title="0">{
-        caddycmd.RegisterCommand(caddycmd.Command{
+        <span class="cov8" title="1">caddycmd.RegisterCommand(caddycmd.Command{
                 Name:  "python-server",
                 Usage: "[--domain &lt;example.com&gt;] [--app &lt;module&gt;] [--listen &lt;addr&gt;] [--workers &lt;count&gt;] [--workers_runtime &lt;runtime&gt;] [--static-path &lt;path&gt;] [--static-route &lt;route&gt;] [--debug] [--access-logs]",
                 Short: "Spins up a Python server",
@@ -1429,7 +1336,6 @@ Ensure DNS A/AAAA records are correctly set up if using a public domain for secu
                         cmd.RunE = caddycmd.WrapCommandFuncForCobra(pythonServer)
                 }</span>,
         })
-        <span class="cov0" title="0">caddycmd.Main()</span>
 }
 
 // pythonServer is inspired on the php-server command of the Frankenphp project (MIT License)
@@ -1467,7 +1373,7 @@ func pythonServer(fs caddycmd.Flags) (int, error) <span class="cov0" title="0">{
         }
         prefer := []string{"zstd", "gzip"}
 
-        pythonHandler := caddysnake.CaddySnake{}
+        pythonHandler := CaddySnake{}
         if serverType == "wsgi" </span><span class="cov0" title="0">{
                 pythonHandler.ModuleWsgi = app
         }</span> else<span class="cov0" title="0"> {
@@ -1597,6 +1503,91 @@ func pythonServer(fs caddycmd.Flags) (int, error) <span class="cov0" title="0">{
 
         select </span>{}
 }
+
+// findSitePackagesInVenv searches for the site-packages directory in a given venv.
+// It returns the absolute path to the site-packages directory if found, or an error otherwise.
+func findSitePackagesInVenv(venvPath string) (string, error) <span class="cov8" title="1">{
+        var sitePackagesPath string
+        if runtime.GOOS == "windows" </span><span class="cov0" title="0">{
+                sitePackagesPath = filepath.Join(venvPath, "Lib\\site-packages")
+        }</span> else<span class="cov8" title="1"> {
+                libPath := filepath.Join(venvPath, "lib")
+                pythonDir, err := findPythonDirectory(libPath)
+                if err != nil </span><span class="cov8" title="1">{
+                        return "", err
+                }</span>
+                <span class="cov8" title="1">sitePackagesPath = filepath.Join(libPath, pythonDir, "site-packages")</span>
+        }
+        <span class="cov8" title="1">fileInfo, err := os.Stat(sitePackagesPath)
+        if err != nil </span><span class="cov8" title="1">{
+                if os.IsNotExist(err) </span><span class="cov8" title="1">{
+                        return "", fmt.Errorf("site-packages directory does not exist in: %s", sitePackagesPath)
+                }</span>
+                <span class="cov0" title="0">return "", err</span>
+        }
+        <span class="cov8" title="1">if !fileInfo.IsDir() </span><span class="cov0" title="0">{
+                return "", fmt.Errorf("found site-packages is not a directory: %s", sitePackagesPath)
+        }</span>
+        <span class="cov8" title="1">return sitePackagesPath, nil</span>
+}
+
+// findWorkingDirectory checks if the directory exists and returns the absolute path
+func findWorkingDirectory(workingDir string) (string, error) <span class="cov8" title="1">{
+        workingDirAbs, err := filepath.Abs(workingDir)
+        if err != nil </span><span class="cov0" title="0">{
+                return "", err
+        }</span>
+        <span class="cov8" title="1">fileInfo, err := os.Stat(workingDirAbs)
+        if err != nil </span><span class="cov8" title="1">{
+                if os.IsNotExist(err) </span><span class="cov8" title="1">{
+                        return "", fmt.Errorf("working_dir directory does not exist in: %s", workingDirAbs)
+                }</span>
+                <span class="cov0" title="0">return "", err</span>
+        }
+        <span class="cov8" title="1">if !fileInfo.IsDir() </span><span class="cov8" title="1">{
+                return "", fmt.Errorf("working_dir is not a directory: %s", workingDirAbs)
+        }</span>
+        <span class="cov8" title="1">return workingDirAbs, nil</span>
+}
+
+// findPythonDirectory searches for a directory that matches "python3.*" inside the given libPath.
+func findPythonDirectory(libPath string) (string, error) <span class="cov8" title="1">{
+        var pythonDir string
+        found := false
+        filepath.Walk(libPath, func(path string, info os.FileInfo, err error) error </span><span class="cov8" title="1">{
+                if err != nil </span><span class="cov8" title="1">{
+                        return err
+                }</span>
+                <span class="cov8" title="1">if !info.IsDir() || found </span><span class="cov0" title="0">{
+                        return nil
+                }</span>
+                <span class="cov8" title="1">matched, _ := regexp.MatchString(`python3\..*`, info.Name())
+                if matched </span><span class="cov8" title="1">{
+                        pythonDir = info.Name()
+                        found = true
+                        // Use an error to stop walking the directory tree
+                        return errors.New("python directory found")
+                }</span>
+                <span class="cov8" title="1">return nil</span>
+        })
+        <span class="cov8" title="1">if !found || pythonDir == "" </span><span class="cov8" title="1">{
+                return "", errors.New("unable to find a python3.* directory in the venv")
+        }</span>
+        <span class="cov8" title="1">return pythonDir, nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">package main
+
+import (
+        caddycmd "github.com/caddyserver/caddy/v2/cmd"
+
+        _ "github.com/mliezun/caddy-snake"
+)
+
+func main() <span class="cov0" title="0">{
+        caddycmd.Main()
+}</span>
 </pre>
 		
 		<pre class="file" id="file3" style="display: none">package caddysnake
