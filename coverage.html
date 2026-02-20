@@ -57,7 +57,7 @@
 				
 				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (47.1%)</option>
 				
-				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (67.3%)</option>
+				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (66.8%)</option>
 				
 				<option value="file2">github.com/mliezun/caddy-snake/dynamic.go (35.0%)</option>
 				
@@ -302,6 +302,7 @@ import (
         "runtime"
         "strconv"
         "strings"
+        "sync/atomic"
         "syscall"
         "time"
 
@@ -660,6 +661,10 @@ func (w *PythonWorker) Start() error <span class="cov6" title="8">{
                 DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) </span><span class="cov4" title="4">{
                         return w.dialWithRetry(ctx)
                 }</span>,
+                MaxIdleConns:        1024,
+                MaxIdleConnsPerHost: 256,
+                IdleConnTimeout:     90 * time.Second,
+                DisableCompression:  true,
         }
         <span class="cov6" title="8">w.Proxy = &amp;httputil.ReverseProxy{
                 Rewrite: func(req *httputil.ProxyRequest) </span><span class="cov4" title="4">{
@@ -732,22 +737,22 @@ func (w *PythonWorker) dialWithRetry(ctx context.Context) (net.Conn, error) <spa
         const maxRetries = 5
         const baseDelay = 100 * time.Millisecond
 
-        for attempt := 0; attempt &lt; maxRetries; attempt++ </span><span class="cov7" title="13">{
+        for attempt := 0; attempt &lt; maxRetries; attempt++ </span><span class="cov7" title="14">{
                 conn, err := net.Dial(w.DialNet, w.DialAddr)
                 if err == nil </span><span class="cov4" title="5">{
                         return conn, nil
                 }</span>
 
-                <span class="cov6" title="8">if attempt == maxRetries-1 </span><span class="cov1" title="1">{
+                <span class="cov6" title="9">if attempt == maxRetries-1 </span><span class="cov1" title="1">{
                         return nil, fmt.Errorf("failed to connect after %d attempts: %w", maxRetries, err)
                 }</span>
 
-                <span class="cov5" title="7">delay := baseDelay * time.Duration(1&lt;&lt;attempt)
+                <span class="cov6" title="8">delay := baseDelay * time.Duration(1&lt;&lt;attempt)
 
                 select </span>{
                 case &lt;-ctx.Done():<span class="cov0" title="0">
                         return nil, ctx.Err()</span>
-                case &lt;-time.After(delay):<span class="cov5" title="7"></span>
+                case &lt;-time.After(delay):<span class="cov6" title="8"></span>
                 }
         }
 
@@ -772,11 +777,11 @@ func (w *PythonWorker) Cleanup() error <span class="cov5" title="7">{
                         done &lt;- err
                 }</span>()
                 <span class="cov5" title="6">select </span>{
-                case err := &lt;-done:<span class="cov4" title="4">
+                case err := &lt;-done:<span class="cov5" title="6">
                         if err != nil </span><span class="cov0" title="0">{
                                 return err
                         }</span>
-                case &lt;-time.After(5 * time.Second):<span class="cov2" title="2">
+                case &lt;-time.After(5 * time.Second):<span class="cov0" title="0">
                         w.Cmd.Process.Kill()
                         &lt;-done</span>
                 }
@@ -795,7 +800,7 @@ func (w *PythonWorker) HandleRequest(rw http.ResponseWriter, req *http.Request) 
 
 type PythonWorkerGroup struct {
         Workers    []*PythonWorker
-        RoundRobin int
+        roundRobin atomic.Uint64
         ScriptPath string
 }
 
@@ -812,7 +817,6 @@ func NewPythonWorkerGroup(iface, app, workingDir, venv, lifespan string, count i
         }</span>
         <span class="cov6" title="8">wg := &amp;PythonWorkerGroup{
                 Workers:    workers,
-                RoundRobin: 0,
                 ScriptPath: scriptPath,
         }
         if err := errors.Join(errs...); err != nil </span><span class="cov1" title="1">{
@@ -838,8 +842,9 @@ func (wg *PythonWorkerGroup) Cleanup() error <span class="cov6" title="9">{
 }
 
 func (wg *PythonWorkerGroup) HandleRequest(rw http.ResponseWriter, req *http.Request) error <span class="cov4" title="4">{
-        wg.RoundRobin = (wg.RoundRobin + 1) % len(wg.Workers)
-        wg.Workers[wg.RoundRobin].HandleRequest(rw, req)
+        n := wg.roundRobin.Add(1)
+        idx := int(n % uint64(len(wg.Workers)))
+        wg.Workers[idx].HandleRequest(rw, req)
         return nil
 }</span>
 
