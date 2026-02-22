@@ -57,9 +57,9 @@
 				
 				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (50.0%)</option>
 				
-				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (66.8%)</option>
+				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (67.3%)</option>
 				
-				<option value="file2">github.com/mliezun/caddy-snake/dynamic.go (35.8%)</option>
+				<option value="file2">github.com/mliezun/caddy-snake/dynamic.go (35.0%)</option>
 				
 				<option value="file3">github.com/mliezun/caddy-snake/proc_linux.go (100.0%)</option>
 				
@@ -302,6 +302,7 @@ import (
         "runtime"
         "strconv"
         "strings"
+        "sync"
         "sync/atomic"
         "syscall"
         "time"
@@ -602,6 +603,25 @@ func writeCaddysnakePy() (string, error) <span class="cov6" title="10">{
         return f.Name(), nil</span>
 }
 
+// proxyBufferPool implements httputil.BufferPool using sync.Pool to reduce GC pressure.
+type proxyBufferPool struct {
+        pool sync.Pool
+}
+
+func (p *proxyBufferPool) Get() []byte <span class="cov4" title="4">{
+        b := p.pool.Get()
+        if b == nil </span><span class="cov2" title="2">{
+                return make([]byte, 32*1024)
+        }</span>
+        <span class="cov2" title="2">return b.([]byte)</span>
+}
+
+func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="4">{
+        p.pool.Put(b)
+}</span>
+
+var sharedProxyBufferPool = &amp;proxyBufferPool{}
+
 type PythonWorker struct {
         Interface  string
         App        string
@@ -671,7 +691,8 @@ func (w *PythonWorker) Start() error <span class="cov6" title="8">{
                         req.Out.URL.Scheme = "http"
                         req.Out.URL.Host = w.DialAddr
                 }</span>,
-                Transport: w.Transport,
+                Transport:  w.Transport,
+                BufferPool: sharedProxyBufferPool,
         }
 
         <span class="cov6" title="8">workingDir := w.WorkingDir
@@ -1218,15 +1239,15 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string) (AppServer, e
         d.mu.RLock()
         app, ok := d.apps[key]
         d.mu.RUnlock()
-        if ok </span><span class="cov9" title="96">{
+        if ok </span><span class="cov9" title="99">{
                 return app, nil
         }</span>
 
-        <span class="cov6" title="24">d.mu.Lock()
+        <span class="cov6" title="21">d.mu.Lock()
         defer d.mu.Unlock()
 
         app, ok = d.apps[key]
-        if ok </span><span class="cov3" title="3">{
+        if ok </span><span class="cov0" title="0">{
                 return app, nil
         }</span>
 
