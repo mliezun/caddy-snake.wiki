@@ -55,11 +55,11 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (83.6%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (85.7%)</option>
 				
-				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (66.8%)</option>
+				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (66.2%)</option>
 				
-				<option value="file2">github.com/mliezun/caddy-snake/dynamic.go (50.0%)</option>
+				<option value="file2">github.com/mliezun/caddy-snake/dynamic.go (49.7%)</option>
 				
 				<option value="file3">github.com/mliezun/caddy-snake/proc_linux.go (100.0%)</option>
 				
@@ -198,8 +198,8 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="6">{
 
         for </span><span class="cov10" title="8">{
                 select </span>{
-                case event, ok := &lt;-a.watcher.Events:<span class="cov4" title="2">
-                        if !ok </span><span class="cov0" title="0">{
+                case event, ok := &lt;-a.watcher.Events:<span class="cov5" title="3">
+                        if !ok </span><span class="cov1" title="1">{
                                 return
                         }</span>
                         <span class="cov4" title="2">if !isPythonFileEvent(event) </span><span class="cov0" title="0">{
@@ -221,11 +221,11 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="6">{
                                 return
                         }</span>
                         <span class="cov0" title="0">a.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-a.stopCh:<span class="cov8" title="6">
+                case &lt;-a.stopCh:<span class="cov7" title="5">
                         if debounceTimer != nil </span><span class="cov1" title="1">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov8" title="6">return</span>
+                        <span class="cov7" title="5">return</span>
                 }
         }
 }
@@ -234,28 +234,35 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="6">{
 // and starting new ones via the factory function.
 func (a *AutoreloadableApp) reload() <span class="cov7" title="5">{
         a.logger.Info("reloading python app due to file changes")
-        a.mu.Lock()
-        defer a.mu.Unlock()
 
-        oldApp := a.app
-        if err := oldApp.Cleanup(); err != nil </span><span class="cov0" title="0">{
-                a.logger.Error("failed to cleanup old python app during reload", zap.Error(err))
-        }</span>
-
-        <span class="cov7" title="5">newApp, err := a.factory()
+        // Create new app OUTSIDE lock to avoid blocking requests
+        newApp, err := a.factory()
         if err != nil </span><span class="cov5" title="3">{
-                a.logger.Error("failed to reload python app",
-                        zap.Error(err),
-                )
+                a.logger.Error("failed to reload python app", zap.Error(err))
                 if a.exitOnReloadFailure != nil </span><span class="cov1" title="1">{
                         a.exitOnReloadFailure(1)
                 }</span>
-                <span class="cov5" title="3">a.app = &amp;errorApp{err: err}
+                <span class="cov5" title="3">a.mu.Lock()
+                a.app = &amp;errorApp{err: err}
+                a.mu.Unlock()
                 return</span>
         }
 
-        <span class="cov4" title="2">a.app = newApp
-        a.logger.Info("python app reloaded successfully")</span>
+        // Swap under lock (fast operation)
+        <span class="cov4" title="2">a.mu.Lock()
+        oldApp := a.app
+        a.app = newApp
+        a.mu.Unlock()
+
+        a.logger.Info("python app reloaded successfully")
+
+        // Cleanup old app OUTSIDE lock with grace period for in-flight requests
+        go func() </span><span class="cov4" title="2">{
+                time.Sleep(5 * time.Second)
+                if err := oldApp.Cleanup(); err != nil </span><span class="cov0" title="0">{
+                        a.logger.Error("failed to cleanup old python app during reload", zap.Error(err))
+                }</span>
+        }()
 }
 
 // HandleRequest forwards the request to the underlying app while holding a read
@@ -277,18 +284,18 @@ func (a *AutoreloadableApp) Cleanup() error <span class="cov8" title="6">{
 }</span>
 
 // errorApp is a stub AppServer returned when a reload fails.
-// It returns HTTP 500 for all requests until the next successful reload.
+// It returns HTTP 503 for all requests until the next successful reload.
 type errorApp struct {
         err error
 }
 
 func (e *errorApp) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov5" title="3">{
-        w.WriteHeader(http.StatusInternalServerError)
-        w.Write([]byte("Python app reload failed: " + e.err.Error()))
+        w.WriteHeader(http.StatusServiceUnavailable)
+        w.Write([]byte("Service temporarily unavailable"))
         return nil
 }</span>
 
-func (e *errorApp) Cleanup() error <span class="cov7" title="4">{
+func (e *errorApp) Cleanup() error <span class="cov5" title="3">{
         return nil
 }</span>
 </pre>
@@ -309,7 +316,6 @@ import (
         "os"
         "os/exec"
         "path/filepath"
-        "regexp"
         "runtime"
         "strconv"
         "strings"
@@ -539,9 +545,24 @@ func (f *CaddySnake) provisionDynamic(workers int) error <span class="cov2" titl
 }
 
 // Validate implements caddy.Validator.
-func (m *CaddySnake) Validate() error <span class="cov3" title="3">{
-        return nil
-}</span>
+func (m *CaddySnake) Validate() error <span class="cov6" title="9">{
+        if m.ModuleWsgi != "" &amp;&amp; m.ModuleAsgi != "" </span><span class="cov1" title="1">{
+                return errors.New("cannot specify both module_wsgi and module_asgi")
+        }</span>
+        <span class="cov6" title="8">if m.ModuleWsgi == "" &amp;&amp; m.ModuleAsgi == "" </span><span class="cov1" title="1">{
+                return errors.New("one of module_wsgi or module_asgi is required")
+        }</span>
+        <span class="cov5" title="7">if m.Workers != "" </span><span class="cov4" title="4">{
+                w, err := strconv.Atoi(m.Workers)
+                if err != nil || w &lt; 0 </span><span class="cov2" title="2">{
+                        return fmt.Errorf("invalid workers value: %s", m.Workers)
+                }</span>
+        }
+        <span class="cov4" title="5">if m.Lifespan != "" &amp;&amp; m.Lifespan != "on" &amp;&amp; m.Lifespan != "off" </span><span class="cov1" title="1">{
+                return fmt.Errorf("lifespan must be 'on' or 'off', got: %s", m.Lifespan)
+        }</span>
+        <span class="cov4" title="4">return nil</span>
+}
 
 // Cleanup frees resources uses by module
 func (m *CaddySnake) Cleanup() error <span class="cov6" title="8">{
@@ -557,7 +578,7 @@ func (f CaddySnake) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddy
         if err := f.app.HandleRequest(w, r); err != nil </span><span class="cov1" title="1">{
                 return err
         }</span>
-        <span class="cov4" title="4">return next.ServeHTTP(w, r)</span>
+        <span class="cov4" title="4">return nil</span>
 }
 
 // Interface guards
@@ -629,10 +650,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="4">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov3" title="3">{
+        if b == nil </span><span class="cov4" title="4">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov1" title="1">return b.([]byte)</span>
+        <span class="cov0" title="0">return b.([]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="4">{
@@ -649,6 +670,7 @@ type PythonWorker struct {
         Lifespan   string
         PythonBin  string
         Socket     *os.File
+        SockDir    string // private directory containing the socket (Unix only)
         ScriptPath string
         DialNet    string // "unix" or "tcp"
         DialAddr   string // socket path or host:port
@@ -660,17 +682,29 @@ type PythonWorker struct {
 
 func NewPythonWorker(iface, app, workingDir, venv, lifespan, pythonBin, scriptPath string) (*PythonWorker, error) <span class="cov6" title="8">{
         var socket *os.File
+        var sockDir string
         var err error
         if runtime.GOOS == "windows" </span><span class="cov0" title="0">{
                 socket, err = os.CreateTemp("", "caddysnake-worker.port*")
         }</span> else<span class="cov6" title="8"> {
-                socket, err = os.CreateTemp("", "caddysnake-worker.sock")
-        }</span>
+                sockDir, err = os.MkdirTemp("", "caddysnake-*")
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+                <span class="cov6" title="8">if chErr := os.Chmod(sockDir, 0700); chErr != nil </span><span class="cov0" title="0">{
+                        os.RemoveAll(sockDir)
+                        return nil, chErr
+                }</span>
+                <span class="cov6" title="8">socket, err = os.Create(filepath.Join(sockDir, "worker.sock"))</span>
+        }
         <span class="cov6" title="8">if err != nil </span><span class="cov0" title="0">{
-                return nil, err
-        }</span>
+                if sockDir != "" </span><span class="cov0" title="0">{
+                        os.RemoveAll(sockDir)
+                }</span>
+                <span class="cov0" title="0">return nil, err</span>
+        }
         <span class="cov6" title="8">path := socket.Name()
-        socket.Close() // close so Python can write (Windows) or replace with socket (Unix)
+        socket.Close()
 
         dialNet := "unix"
         dialAddr := path
@@ -687,6 +721,7 @@ func NewPythonWorker(iface, app, workingDir, venv, lifespan, pythonBin, scriptPa
                 Lifespan:   lifespan,
                 PythonBin:  pythonBin,
                 Socket:     socket,
+                SockDir:    sockDir,
                 ScriptPath: scriptPath,
                 DialNet:    dialNet,
                 DialAddr:   dialAddr,
@@ -829,7 +864,10 @@ func (w *PythonWorker) Cleanup() error <span class="cov5" title="7">{
         <span class="cov5" title="7">if w.Socket != nil </span><span class="cov5" title="7">{
                 w.Socket.Close()
                 os.Remove(w.Socket.Name())
-        }</span>
+                if w.SockDir != "" </span><span class="cov5" title="7">{
+                        os.RemoveAll(w.SockDir)
+                }</span>
+        }
         <span class="cov5" title="7">return nil</span>
 }
 
@@ -1137,27 +1175,16 @@ func findWorkingDirectory(workingDir string) (string, error) <span class="cov3" 
 
 // findPythonDirectory searches for a directory that matches "python3.*" inside the given libPath.
 func findPythonDirectory(libPath string) (string, error) <span class="cov6" title="10">{
-        var pythonDir string
-        found := false
-        filepath.Walk(libPath, func(path string, info os.FileInfo, err error) error </span><span class="cov7" title="17">{
-                if err != nil </span><span class="cov2" title="2">{
-                        return err
-                }</span>
-                <span class="cov7" title="15">if !info.IsDir() || found </span><span class="cov1" title="1">{
-                        return nil
-                }</span>
-                <span class="cov7" title="14">matched, _ := regexp.MatchString(`python3\..*`, info.Name())
-                if matched </span><span class="cov4" title="5">{
-                        pythonDir = info.Name()
-                        found = true
-                        return errors.New("python directory found")
-                }</span>
-                <span class="cov6" title="9">return nil</span>
-        })
-        <span class="cov6" title="10">if !found || pythonDir == "" </span><span class="cov4" title="5">{
-                return "", errors.New("unable to find a python3.* directory in the venv")
+        entries, err := os.ReadDir(libPath)
+        if err != nil </span><span class="cov2" title="2">{
+                return "", fmt.Errorf("unable to read venv lib directory: %w", err)
         }</span>
-        <span class="cov4" title="5">return pythonDir, nil</span>
+        <span class="cov6" title="8">for _, e := range entries </span><span class="cov5" title="7">{
+                if e.IsDir() &amp;&amp; strings.HasPrefix(e.Name(), "python3") </span><span class="cov4" title="5">{
+                        return e.Name(), nil
+                }</span>
+        }
+        <span class="cov3" title="3">return "", errors.New("unable to find a python3.* directory in the venv")</span>
 }
 </pre>
 		
@@ -1165,9 +1192,11 @@ func findPythonDirectory(libPath string) (string, error) <span class="cov6" titl
 
 import (
         "errors"
+        "fmt"
         "net/http"
         "os"
         "path/filepath"
+        "regexp"
         "strings"
         "sync"
         "time"
@@ -1176,6 +1205,33 @@ import (
         "github.com/fsnotify/fsnotify"
         "go.uber.org/zap"
 )
+
+var validModulePattern = regexp.MustCompile(`^[a-zA-Z_][\w.]*:[a-zA-Z_]\w*$`)
+
+func validateResolvedValues(module, dir, venv string) error <span class="cov10" title="121">{
+        if !validModulePattern.MatchString(module) </span><span class="cov0" title="0">{
+                return fmt.Errorf("invalid module name: %q", module)
+        }</span>
+        <span class="cov10" title="121">if dir != "" </span><span class="cov10" title="121">{
+                absDir, err := filepath.Abs(dir)
+                if err != nil </span><span class="cov0" title="0">{
+                        return fmt.Errorf("invalid working directory: %w", err)
+                }</span>
+                <span class="cov10" title="121">if strings.Contains(absDir, "..") </span><span class="cov0" title="0">{
+                        return fmt.Errorf("working directory contains path traversal: %q", dir)
+                }</span>
+        }
+        <span class="cov10" title="121">if venv != "" </span><span class="cov0" title="0">{
+                absVenv, err := filepath.Abs(venv)
+                if err != nil </span><span class="cov0" title="0">{
+                        return fmt.Errorf("invalid venv path: %w", err)
+                }</span>
+                <span class="cov0" title="0">if strings.Contains(absVenv, "..") </span><span class="cov0" title="0">{
+                        return fmt.Errorf("venv path contains path traversal: %q", venv)
+                }</span>
+        }
+        <span class="cov10" title="121">return nil</span>
+}
 
 // containsPlaceholder checks if a string contains Caddy placeholders (e.g. {host.labels.0}).
 func containsPlaceholder(s string) bool <span class="cov7" title="36">{
@@ -1259,7 +1315,11 @@ func (d *DynamicApp) resolve(r *http.Request) (key, module, dir, venv string) <s
 // getOrCreateApp returns an existing app for the given key, or creates one
 // using the factory if it doesn't exist yet.
 func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string) (AppServer, error) <span class="cov10" title="121">{
-        d.mu.RLock()
+        if err := validateResolvedValues(module, dir, venv); err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        <span class="cov10" title="121">d.mu.RLock()
         app, ok := d.apps[key]
         d.mu.RUnlock()
         if ok </span><span class="cov9" title="99">{
