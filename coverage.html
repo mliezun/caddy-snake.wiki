@@ -55,11 +55,11 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (47.1%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (86.3%)</option>
 				
-				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (67.3%)</option>
+				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (66.8%)</option>
 				
-				<option value="file2">github.com/mliezun/caddy-snake/dynamic.go (35.0%)</option>
+				<option value="file2">github.com/mliezun/caddy-snake/dynamic.go (50.8%)</option>
 				
 				<option value="file3">github.com/mliezun/caddy-snake/proc_linux.go (100.0%)</option>
 				
@@ -99,31 +99,31 @@ import (
 
 // watchDirRecursive adds all directories under root to the fsnotify watcher.
 // It is used by both AutoreloadableApp and DynamicApp.
-func watchDirRecursive(watcher *fsnotify.Watcher, root string, logger *zap.Logger) <span class="cov4" title="2">{
-        filepath.Walk(root, func(path string, info os.FileInfo, err error) error </span><span class="cov4" title="2">{
+func watchDirRecursive(watcher *fsnotify.Watcher, root string, logger *zap.Logger) <span class="cov8" title="6">{
+        filepath.Walk(root, func(path string, info os.FileInfo, err error) error </span><span class="cov8" title="6">{
                 if err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
-                <span class="cov4" title="2">if !info.IsDir() </span><span class="cov0" title="0">{
+                <span class="cov8" title="6">if !info.IsDir() </span><span class="cov0" title="0">{
                         return nil
                 }</span>
-                <span class="cov4" title="2">if addErr := watcher.Add(path); addErr != nil </span><span class="cov0" title="0">{
+                <span class="cov8" title="6">if addErr := watcher.Add(path); addErr != nil </span><span class="cov0" title="0">{
                         logger.Warn("autoreload: failed to watch directory",
                                 zap.String("path", path),
                                 zap.Error(addErr),
                         )
                 }</span>
-                <span class="cov4" title="2">return nil</span>
+                <span class="cov8" title="6">return nil</span>
         })
 }
 
 // isPythonFileEvent returns true if the event is a write/create/remove/rename
 // of a .py file.
-func isPythonFileEvent(event fsnotify.Event) bool <span class="cov10" title="6">{
+func isPythonFileEvent(event fsnotify.Event) bool <span class="cov10" title="8">{
         if filepath.Ext(event.Name) != ".py" </span><span class="cov4" title="2">{
                 return false
         }</span>
-        <span class="cov7" title="4">return event.Has(fsnotify.Write) || event.Has(fsnotify.Create) ||
+        <span class="cov8" title="6">return event.Has(fsnotify.Write) || event.Has(fsnotify.Create) ||
                 event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename)</span>
 }
 
@@ -144,36 +144,41 @@ func handleNewDirEvent(event fsnotify.Event, watcher *fsnotify.Watcher) <span cl
 // files in the working directory change. It watches for .py file modifications
 // and reloads the app after a debounce period to group rapid changes.
 type AutoreloadableApp struct {
-        mu         sync.RWMutex
-        app        AppServer
-        factory    func() (AppServer, error)
-        watcher    *fsnotify.Watcher
-        stopCh     chan struct{}
-        logger     *zap.Logger
-        workingDir string
+        mu                   sync.RWMutex
+        app                  AppServer
+        factory              func() (AppServer, error)
+        watcher              *fsnotify.Watcher
+        stopCh               chan struct{}
+        logger               *zap.Logger
+        workingDir           string
+        exitOnReloadFailure   func(code int) // if set, process exits on reload failure instead of serving 500
 }
 
 // NewAutoreloadableApp creates an AutoreloadableApp that wraps the given app and
 // starts a filesystem watcher on the working directory. When any .py file changes,
 // the app is reloaded after a 500ms debounce window.
+// If exitOnReloadFailure is non-nil, it is called with code 1 when a reload fails
+// (e.g. app deleted), so the process can terminate and stop serving requests.
 func NewAutoreloadableApp(
         app AppServer,
         workingDir string,
         factory func() (AppServer, error),
         logger *zap.Logger,
-) (*AutoreloadableApp, error) <span class="cov4" title="2">{
+        exitOnReloadFailure func(code int),
+) (*AutoreloadableApp, error) <span class="cov8" title="6">{
         watcher, err := fsnotify.NewWatcher()
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
 
-        <span class="cov4" title="2">a := &amp;AutoreloadableApp{
-                app:        app,
-                factory:    factory,
-                watcher:    watcher,
-                stopCh:     make(chan struct{}),
-                logger:     logger,
-                workingDir: workingDir,
+        <span class="cov8" title="6">a := &amp;AutoreloadableApp{
+                app:                 app,
+                factory:             factory,
+                watcher:             watcher,
+                stopCh:              make(chan struct{}),
+                logger:              logger,
+                workingDir:          workingDir,
+                exitOnReloadFailure: exitOnReloadFailure,
         }
 
         watchDirRecursive(watcher, workingDir, logger)
@@ -187,47 +192,47 @@ func NewAutoreloadableApp(
 
 // watch runs in a goroutine and listens for filesystem events.
 // It debounces rapid changes (e.g. editor save + format) into a single reload.
-func (a *AutoreloadableApp) watch() <span class="cov4" title="2">{
+func (a *AutoreloadableApp) watch() <span class="cov8" title="6">{
         var debounceTimer *time.Timer
         const debounceDuration = 500 * time.Millisecond
 
-        for </span><span class="cov4" title="2">{
+        for </span><span class="cov10" title="8">{
                 select </span>{
-                case event, ok := &lt;-a.watcher.Events:<span class="cov0" title="0">
+                case event, ok := &lt;-a.watcher.Events:<span class="cov4" title="2">
                         if !ok </span><span class="cov0" title="0">{
                                 return
                         }</span>
-                        <span class="cov0" title="0">if !isPythonFileEvent(event) </span><span class="cov0" title="0">{
+                        <span class="cov4" title="2">if !isPythonFileEvent(event) </span><span class="cov0" title="0">{
                                 handleNewDirEvent(event, a.watcher)
                                 continue</span>
                         }
-                        <span class="cov0" title="0">a.logger.Debug("python file changed",
+                        <span class="cov4" title="2">a.logger.Debug("python file changed",
                                 zap.String("file", event.Name),
                                 zap.String("op", event.Op.String()),
                         )
-                        if debounceTimer != nil </span><span class="cov0" title="0">{
+                        if debounceTimer != nil </span><span class="cov1" title="1">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov0" title="0">debounceTimer = time.AfterFunc(debounceDuration, func() </span><span class="cov0" title="0">{
+                        <span class="cov4" title="2">debounceTimer = time.AfterFunc(debounceDuration, func() </span><span class="cov1" title="1">{
                                 a.reload()
                         }</span>)
-                case err, ok := &lt;-a.watcher.Errors:<span class="cov0" title="0">
-                        if !ok </span><span class="cov0" title="0">{
+                case err, ok := &lt;-a.watcher.Errors:<span class="cov1" title="1">
+                        if !ok </span><span class="cov1" title="1">{
                                 return
                         }</span>
                         <span class="cov0" title="0">a.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-a.stopCh:<span class="cov4" title="2">
-                        if debounceTimer != nil </span><span class="cov0" title="0">{
+                case &lt;-a.stopCh:<span class="cov7" title="5">
+                        if debounceTimer != nil </span><span class="cov1" title="1">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov4" title="2">return</span>
+                        <span class="cov7" title="5">return</span>
                 }
         }
 }
 
 // reload performs the actual app reload by stopping the old worker processes
 // and starting new ones via the factory function.
-func (a *AutoreloadableApp) reload() <span class="cov0" title="0">{
+func (a *AutoreloadableApp) reload() <span class="cov7" title="5">{
         a.logger.Info("reloading python app due to file changes")
         a.mu.Lock()
         defer a.mu.Unlock()
@@ -237,32 +242,38 @@ func (a *AutoreloadableApp) reload() <span class="cov0" title="0">{
                 a.logger.Error("failed to cleanup old python app during reload", zap.Error(err))
         }</span>
 
-        <span class="cov0" title="0">newApp, err := a.factory()
-        if err != nil </span><span class="cov0" title="0">{
-                a.logger.Error("failed to reload python app, requests will return 500",
+        <span class="cov7" title="5">newApp, err := a.factory()
+        if err != nil </span><span class="cov5" title="3">{
+                a.logger.Error("failed to reload python app",
                         zap.Error(err),
                 )
-                a.app = &amp;errorApp{err: err}
-                return
-        }</span>
+                if a.exitOnReloadFailure != nil </span><span class="cov1" title="1">{
+                        a.exitOnReloadFailure(1)
+                }</span>
+                <span class="cov5" title="3">a.app = &amp;errorApp{err: err}
+                return</span>
+        }
 
-        <span class="cov0" title="0">a.app = newApp
+        <span class="cov4" title="2">a.app = newApp
         a.logger.Info("python app reloaded successfully")</span>
 }
 
 // HandleRequest forwards the request to the underlying app while holding a read
 // lock. This ensures the app isn't swapped mid-request.
-func (a *AutoreloadableApp) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov1" title="1">{
+func (a *AutoreloadableApp) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov7" title="4">{
         a.mu.RLock()
         defer a.mu.RUnlock()
         return a.app.HandleRequest(w, r)
 }</span>
 
 // Cleanup stops the filesystem watcher and cleans up the underlying app.
-func (a *AutoreloadableApp) Cleanup() error <span class="cov4" title="2">{
+func (a *AutoreloadableApp) Cleanup() error <span class="cov8" title="6">{
         close(a.stopCh)
         a.watcher.Close()
-        return a.app.Cleanup()
+        a.mu.RLock()
+        app := a.app
+        a.mu.RUnlock()
+        return app.Cleanup()
 }</span>
 
 // errorApp is a stub AppServer returned when a reload fails.
@@ -271,13 +282,13 @@ type errorApp struct {
         err error
 }
 
-func (e *errorApp) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov0" title="0">{
+func (e *errorApp) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov5" title="3">{
         w.WriteHeader(http.StatusInternalServerError)
         w.Write([]byte("Python app reload failed: " + e.err.Error()))
         return nil
 }</span>
 
-func (e *errorApp) Cleanup() error <span class="cov0" title="0">{
+func (e *errorApp) Cleanup() error <span class="cov7" title="4">{
         return nil
 }</span>
 </pre>
@@ -463,8 +474,8 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
                         }</span>
                 }
 
-                <span class="cov0" title="0">f.app, err = NewAutoreloadableApp(f.app, absDir, factory, f.logger)
-                if err != nil </span><span class="cov0" title="0">{
+                <span class="cov0" title="0">f.app, err = NewAutoreloadableApp(f.app, absDir, factory, f.logger, func(code int) </span><span class="cov0" title="0">{ os.Exit(code) }</span>)
+                <span class="cov0" title="0">if err != nil </span><span class="cov0" title="0">{
                         return fmt.Errorf("autoreload: %w", err)
                 }</span>
         }
@@ -485,7 +496,11 @@ func (f *CaddySnake) provisionDynamic(workers int) error <span class="cov2" titl
                         return NewPythonWorkerGroup("wsgi", module, dir, venv, lifespan, workers, pythonBin)
                 }</span>
                 <span class="cov1" title="1">var err error
-                f.app, err = NewDynamicApp(f.ModuleWsgi, f.WorkingDir, f.VenvPath, factory, f.logger, autoreload)
+                var exitOnFailure func(int)
+                if autoreload </span><span class="cov0" title="0">{
+                        exitOnFailure = func(code int) </span><span class="cov0" title="0">{ os.Exit(code) }</span>
+                }
+                <span class="cov1" title="1">f.app, err = NewDynamicApp(f.ModuleWsgi, f.WorkingDir, f.VenvPath, factory, f.logger, autoreload, exitOnFailure)
                 if err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
@@ -504,7 +519,11 @@ func (f *CaddySnake) provisionDynamic(workers int) error <span class="cov2" titl
                         return NewPythonWorkerGroup("asgi", module, dir, venv, lifespan, workers, pythonBin)
                 }</span>
                 <span class="cov1" title="1">var err error
-                f.app, err = NewDynamicApp(f.ModuleAsgi, f.WorkingDir, f.VenvPath, factory, f.logger, autoreload)
+                var exitOnFailure func(int)
+                if autoreload </span><span class="cov0" title="0">{
+                        exitOnFailure = func(code int) </span><span class="cov0" title="0">{ os.Exit(code) }</span>
+                }
+                <span class="cov1" title="1">f.app, err = NewDynamicApp(f.ModuleAsgi, f.WorkingDir, f.VenvPath, factory, f.logger, autoreload, exitOnFailure)
                 if err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
@@ -758,22 +777,22 @@ func (w *PythonWorker) dialWithRetry(ctx context.Context) (net.Conn, error) <spa
         const maxRetries = 5
         const baseDelay = 100 * time.Millisecond
 
-        for attempt := 0; attempt &lt; maxRetries; attempt++ </span><span class="cov7" title="15">{
+        for attempt := 0; attempt &lt; maxRetries; attempt++ </span><span class="cov7" title="14">{
                 conn, err := net.Dial(w.DialNet, w.DialAddr)
                 if err == nil </span><span class="cov4" title="5">{
                         return conn, nil
                 }</span>
 
-                <span class="cov6" title="10">if attempt == maxRetries-1 </span><span class="cov1" title="1">{
+                <span class="cov6" title="9">if attempt == maxRetries-1 </span><span class="cov1" title="1">{
                         return nil, fmt.Errorf("failed to connect after %d attempts: %w", maxRetries, err)
                 }</span>
 
-                <span class="cov6" title="9">delay := baseDelay * time.Duration(1&lt;&lt;attempt)
+                <span class="cov6" title="8">delay := baseDelay * time.Duration(1&lt;&lt;attempt)
 
                 select </span>{
                 case &lt;-ctx.Done():<span class="cov0" title="0">
                         return nil, ctx.Err()</span>
-                case &lt;-time.After(delay):<span class="cov6" title="9"></span>
+                case &lt;-time.After(delay):<span class="cov6" title="8"></span>
                 }
         }
 
@@ -1181,44 +1200,48 @@ type DynamicApp struct {
         logger        *zap.Logger
 
         // Autoreload fields
-        autoreload bool
-        watcher    *fsnotify.Watcher
-        dirToKeys  map[string][]string // abs working dir -&gt; cache keys that use it
-        stopCh     chan struct{}
+        autoreload          bool
+        watcher             *fsnotify.Watcher
+        dirToKeys           map[string][]string // abs working dir -&gt; cache keys that use it
+        stopCh              chan struct{}
+        exitOnReloadFailure func(code int) // if set and autoreload, process exits when app creation fails
 }
 
 // NewDynamicApp creates a DynamicApp that resolves placeholders from
 // modulePattern, workingDir, and venvPath at request time and lazily creates
 // Python app instances via the supplied factory function.
-func NewDynamicApp(modulePattern, workingDir, venvPath string, factory appFactory, logger *zap.Logger, autoreload bool) (*DynamicApp, error) <span class="cov6" title="16">{
+// When autoreload is true, if exitOnReloadFailure is non-nil it is called with
+// code 1 when app creation fails (e.g. app deleted), so the process can terminate.
+func NewDynamicApp(modulePattern, workingDir, venvPath string, factory appFactory, logger *zap.Logger, autoreload bool, exitOnReloadFailure func(code int)) (*DynamicApp, error) <span class="cov6" title="17">{
         d := &amp;DynamicApp{
-                apps:          make(map[string]AppServer),
-                modulePattern: modulePattern,
-                workingDir:    workingDir,
-                venvPath:      venvPath,
-                factory:       factory,
-                logger:        logger,
-                autoreload:    autoreload,
+                apps:                 make(map[string]AppServer),
+                modulePattern:        modulePattern,
+                workingDir:           workingDir,
+                venvPath:             venvPath,
+                factory:              factory,
+                logger:               logger,
+                autoreload:           autoreload,
+                exitOnReloadFailure:  exitOnReloadFailure,
         }
 
-        if autoreload </span><span class="cov0" title="0">{
+        if autoreload </span><span class="cov1" title="1">{
                 watcher, err := fsnotify.NewWatcher()
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
-                <span class="cov0" title="0">d.watcher = watcher
+                <span class="cov1" title="1">d.watcher = watcher
                 d.dirToKeys = make(map[string][]string)
                 d.stopCh = make(chan struct{})
                 go d.watchForChanges()
                 logger.Info("autoreload enabled for dynamic app")</span>
         }
 
-        <span class="cov6" title="16">return d, nil</span>
+        <span class="cov6" title="17">return d, nil</span>
 }
 
 // resolve uses the Caddy replacer from the request context to substitute
 // placeholders in the module pattern, working directory, and venv path.
-func (d *DynamicApp) resolve(r *http.Request) (key, module, dir, venv string) <span class="cov8" title="56">{
+func (d *DynamicApp) resolve(r *http.Request) (key, module, dir, venv string) <span class="cov8" title="57">{
         module = d.modulePattern
         dir = d.workingDir
         venv = d.venvPath
@@ -1229,36 +1252,36 @@ func (d *DynamicApp) resolve(r *http.Request) (key, module, dir, venv string) <s
                 venv = repl.ReplaceAll(venv, "")
         }</span>
 
-        <span class="cov8" title="56">key = module + "|" + dir + "|" + venv
+        <span class="cov8" title="57">key = module + "|" + dir + "|" + venv
         return</span>
 }
 
 // getOrCreateApp returns an existing app for the given key, or creates one
 // using the factory if it doesn't exist yet.
-func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string) (AppServer, error) <span class="cov10" title="120">{
+func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string) (AppServer, error) <span class="cov10" title="121">{
         d.mu.RLock()
         app, ok := d.apps[key]
         d.mu.RUnlock()
-        if ok </span><span class="cov9" title="99">{
+        if ok </span><span class="cov9" title="98">{
                 return app, nil
         }</span>
 
-        <span class="cov6" title="21">d.mu.Lock()
+        <span class="cov6" title="23">d.mu.Lock()
         defer d.mu.Unlock()
 
         app, ok = d.apps[key]
-        if ok </span><span class="cov0" title="0">{
+        if ok </span><span class="cov1" title="1">{
                 return app, nil
         }</span>
 
-        <span class="cov6" title="21">d.logger.Info("dynamically importing python app",
+        <span class="cov6" title="22">d.logger.Info("dynamically importing python app",
                 zap.String("module", module),
                 zap.String("working_dir", dir),
                 zap.String("venv", venv),
         )
 
         app, err := d.factory(module, dir, venv)
-        if err != nil </span><span class="cov2" title="2">{
+        if err != nil </span><span class="cov3" title="3">{
                 return nil, err
         }</span>
 
@@ -1295,14 +1318,14 @@ func (d *DynamicApp) startWatchingDir(dir, key string) <span class="cov0" title=
         watchDirRecursive(d.watcher, absDir, d.logger)</span>
 }
 
-func (d *DynamicApp) watchForChanges() <span class="cov0" title="0">{
+func (d *DynamicApp) watchForChanges() <span class="cov1" title="1">{
         var debounceTimer *time.Timer
         const debounceDuration = 500 * time.Millisecond
 
         pendingDirs := make(map[string]bool)
         var pendingMu sync.Mutex
 
-        for </span><span class="cov0" title="0">{
+        for </span><span class="cov1" title="1">{
                 select </span>{
                 case event, ok := &lt;-d.watcher.Events:<span class="cov0" title="0">
                         if !ok </span><span class="cov0" title="0">{
@@ -1350,11 +1373,11 @@ func (d *DynamicApp) watchForChanges() <span class="cov0" title="0">{
                                 return
                         }</span>
                         <span class="cov0" title="0">d.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-d.stopCh:<span class="cov0" title="0">
+                case &lt;-d.stopCh:<span class="cov1" title="1">
                         if debounceTimer != nil </span><span class="cov0" title="0">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov0" title="0">return</span>
+                        <span class="cov1" title="1">return</span>
                 }
         }
 }
@@ -1407,33 +1430,41 @@ func (d *DynamicApp) reloadDir(absDir string) <span class="cov0" title="0">{
 
 // HandleRequest resolves placeholders from the request, gets or creates the
 // appropriate app, and forwards the request.
-func (d *DynamicApp) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov8" title="52">{
+func (d *DynamicApp) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov8" title="53">{
         key, module, dir, venv := d.resolve(r)
         app, err := d.getOrCreateApp(key, module, dir, venv)
-        if err != nil </span><span class="cov1" title="1">{
-                return err
-        }</span>
+        if err != nil </span><span class="cov2" title="2">{
+                if d.autoreload &amp;&amp; d.exitOnReloadFailure != nil </span><span class="cov1" title="1">{
+                        d.logger.Error("failed to load python app (autoreload); terminating",
+                                zap.String("module", module),
+                                zap.String("working_dir", dir),
+                                zap.Error(err),
+                        )
+                        d.exitOnReloadFailure(1)
+                }</span>
+                <span class="cov2" title="2">return err</span>
+        }
         <span class="cov8" title="51">return app.HandleRequest(w, r)</span>
 }
 
 // Cleanup frees all dynamically created apps and stops the autoreload watcher.
-func (d *DynamicApp) Cleanup() error <span class="cov4" title="5">{
+func (d *DynamicApp) Cleanup() error <span class="cov4" title="6">{
         d.mu.Lock()
         defer d.mu.Unlock()
 
-        if d.autoreload &amp;&amp; d.stopCh != nil </span><span class="cov0" title="0">{
+        if d.autoreload &amp;&amp; d.stopCh != nil </span><span class="cov1" title="1">{
                 close(d.stopCh)
                 d.watcher.Close()
         }</span>
 
-        <span class="cov4" title="5">var errs []error
+        <span class="cov4" title="6">var errs []error
         for key, app := range d.apps </span><span class="cov3" title="4">{
                 if err := app.Cleanup(); err != nil </span><span class="cov2" title="2">{
                         errs = append(errs, err)
                 }</span>
                 <span class="cov3" title="4">delete(d.apps, key)</span>
         }
-        <span class="cov4" title="5">return errors.Join(errs...)</span>
+        <span class="cov4" title="6">return errors.Join(errs...)</span>
 }
 </pre>
 		
