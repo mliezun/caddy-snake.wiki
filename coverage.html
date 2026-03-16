@@ -59,7 +59,7 @@
 				
 				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (67.0%)</option>
 				
-				<option value="file2">github.com/mliezun/caddy-snake/dynamic.go (50.3%)</option>
+				<option value="file2">github.com/mliezun/caddy-snake/dynamic.go (49.7%)</option>
 				
 				<option value="file3">github.com/mliezun/caddy-snake/proc_linux.go (100.0%)</option>
 				
@@ -1313,15 +1313,15 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string) (AppServer, e
         <span class="cov10" title="121">d.mu.RLock()
         app, ok := d.apps[key]
         d.mu.RUnlock()
-        if ok </span><span class="cov9" title="97">{
+        if ok </span><span class="cov9" title="99">{
                 return app, nil
         }</span>
 
-        <span class="cov6" title="24">d.mu.Lock()
+        <span class="cov6" title="22">d.mu.Lock()
         defer d.mu.Unlock()
 
         app, ok = d.apps[key]
-        if ok </span><span class="cov2" title="2">{
+        if ok </span><span class="cov0" title="0">{
                 return app, nil
         }</span>
 
