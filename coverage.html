@@ -57,7 +57,7 @@
 				
 				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (84.0%)</option>
 				
-				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (66.2%)</option>
+				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (67.0%)</option>
 				
 				<option value="file2">github.com/mliezun/caddy-snake/dynamic.go (50.3%)</option>
 				
@@ -350,16 +350,16 @@ type AppServer interface {
 
 // CaddySnake module that communicates with a Python app
 type CaddySnake struct {
-        ModuleWsgi     string `json:"module_wsgi,omitempty"`
-        ModuleAsgi     string `json:"module_asgi,omitempty"`
-        Lifespan       string `json:"lifespan,omitempty"`
-        WorkingDir     string `json:"working_dir,omitempty"`
-        VenvPath       string `json:"venv_path,omitempty"`
+        ModuleWsgi string `json:"module_wsgi,omitempty"`
+        ModuleAsgi string `json:"module_asgi,omitempty"`
+        Lifespan   string `json:"lifespan,omitempty"`
+        WorkingDir string `json:"working_dir,omitempty"`
+        VenvPath   string `json:"venv_path,omitempty"`
         Workers    string `json:"workers,omitempty"`
         Autoreload string `json:"autoreload,omitempty"`
-        PythonPath     string `json:"python_path,omitempty"`
-        logger         *zap.Logger
-        app            AppServer
+        PythonPath string `json:"python_path,omitempty"`
+        logger     *zap.Logger
+        app        AppServer
 }
 
 // UnmarshalCaddyfile implements caddyfile.Unmarshaler.
@@ -478,8 +478,9 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
                         }</span>
                 }
 
-                <span class="cov0" title="0">f.app, err = NewAutoreloadableApp(f.app, absDir, factory, f.logger, func(code int) </span><span class="cov0" title="0">{ os.Exit(code) }</span>)
-                <span class="cov0" title="0">if err != nil </span><span class="cov0" title="0">{
+                // Keep Caddy running on reload errors; failed app serves 503 until recovery.
+                <span class="cov0" title="0">f.app, err = NewAutoreloadableApp(f.app, absDir, factory, f.logger, nil)
+                if err != nil </span><span class="cov0" title="0">{
                         return fmt.Errorf("autoreload: %w", err)
                 }</span>
         }
@@ -500,11 +501,7 @@ func (f *CaddySnake) provisionDynamic(workers int) error <span class="cov2" titl
                         return NewPythonWorkerGroup("wsgi", module, dir, venv, lifespan, workers, pythonBin)
                 }</span>
                 <span class="cov1" title="1">var err error
-                var exitOnFailure func(int)
-                if autoreload </span><span class="cov0" title="0">{
-                        exitOnFailure = func(code int) </span><span class="cov0" title="0">{ os.Exit(code) }</span>
-                }
-                <span class="cov1" title="1">f.app, err = NewDynamicApp(f.ModuleWsgi, f.WorkingDir, f.VenvPath, factory, f.logger, autoreload, exitOnFailure)
+                f.app, err = NewDynamicApp(f.ModuleWsgi, f.WorkingDir, f.VenvPath, factory, f.logger, autoreload, nil)
                 if err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
@@ -523,11 +520,7 @@ func (f *CaddySnake) provisionDynamic(workers int) error <span class="cov2" titl
                         return NewPythonWorkerGroup("asgi", module, dir, venv, lifespan, workers, pythonBin)
                 }</span>
                 <span class="cov1" title="1">var err error
-                var exitOnFailure func(int)
-                if autoreload </span><span class="cov0" title="0">{
-                        exitOnFailure = func(code int) </span><span class="cov0" title="0">{ os.Exit(code) }</span>
-                }
-                <span class="cov1" title="1">f.app, err = NewDynamicApp(f.ModuleAsgi, f.WorkingDir, f.VenvPath, factory, f.logger, autoreload, exitOnFailure)
+                f.app, err = NewDynamicApp(f.ModuleAsgi, f.WorkingDir, f.VenvPath, factory, f.logger, autoreload, nil)
                 if err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
@@ -648,10 +641,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="4">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov4" title="4">{
+        if b == nil </span><span class="cov3" title="3">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov0" title="0">return b.([]byte)</span>
+        <span class="cov1" title="1">return b.([]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="4">{
@@ -790,17 +783,17 @@ func (w *PythonWorker) Start() error <span class="cov6" title="8">{
 }
 
 // waitForPortFile polls the given file path until it contains a valid port number.
-func waitForPortFile(path string, timeout time.Duration) (int, error) <span class="cov3" title="3">{
+func waitForPortFile(path string, timeout time.Duration) (int, error) <span class="cov4" title="4">{
         deadline := time.Now().Add(timeout)
-        for time.Now().Before(deadline) </span><span class="cov4" title="5">{
+        for time.Now().Before(deadline) </span><span class="cov6" title="8">{
                 data, err := os.ReadFile(path)
-                if err == nil &amp;&amp; len(data) &gt; 0 </span><span class="cov3" title="3">{
+                if err == nil &amp;&amp; len(data) &gt; 0 </span><span class="cov4" title="5">{
                         port, err := strconv.Atoi(strings.TrimSpace(string(data)))
-                        if err == nil &amp;&amp; port &gt; 0 &amp;&amp; port &lt; 65536 </span><span class="cov1" title="1">{
+                        if err == nil &amp;&amp; port &gt; 0 &amp;&amp; port &lt; 65536 </span><span class="cov2" title="2">{
                                 return port, nil
                         }</span>
                 }
-                <span class="cov4" title="4">time.Sleep(50 * time.Millisecond)</span>
+                <span class="cov5" title="6">time.Sleep(50 * time.Millisecond)</span>
         }
         <span class="cov2" title="2">return 0, fmt.Errorf("port file %s not ready within %v", path, timeout)</span>
 }
