@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (84.0%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (86.7%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (67.0%)</option>
 				
@@ -216,16 +216,16 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="6">{
                         <span class="cov4" title="2">debounceTimer = time.AfterFunc(debounceDuration, func() </span><span class="cov1" title="1">{
                                 a.reload()
                         }</span>)
-                case err, ok := &lt;-a.watcher.Errors:<span class="cov0" title="0">
-                        if !ok </span><span class="cov0" title="0">{
+                case err, ok := &lt;-a.watcher.Errors:<span class="cov1" title="1">
+                        if !ok </span><span class="cov1" title="1">{
                                 return
                         }</span>
                         <span class="cov0" title="0">a.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-a.stopCh:<span class="cov8" title="6">
+                case &lt;-a.stopCh:<span class="cov7" title="5">
                         if debounceTimer != nil </span><span class="cov1" title="1">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov8" title="6">return</span>
+                        <span class="cov7" title="5">return</span>
                 }
         }
 }
@@ -641,10 +641,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="4">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov3" title="3">{
+        if b == nil </span><span class="cov2" title="2">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov1" title="1">return b.([]byte)</span>
+        <span class="cov2" title="2">return b.([]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="4">{
