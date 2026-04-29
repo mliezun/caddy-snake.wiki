@@ -641,10 +641,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="4">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov2" title="2">{
+        if b == nil </span><span class="cov3" title="3">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov2" title="2">return b.([]byte)</span>
+        <span class="cov1" title="1">return b.([]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="4">{
