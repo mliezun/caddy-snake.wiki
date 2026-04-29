@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (85.3%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (84.0%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (65.8%)</option>
 				
@@ -63,7 +63,7 @@
 				
 				<option value="file3">github.com/mliezun/caddy-snake/proc_linux.go (100.0%)</option>
 				
-				<option value="file4">github.com/mliezun/caddy-snake/tls_permission_python_dir.go (78.2%)</option>
+				<option value="file4">github.com/mliezun/caddy-snake/tls_permission_python_dir.go (80.0%)</option>
 				
 				</select>
 			</div>
@@ -200,8 +200,8 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="6">{
 
         for </span><span class="cov10" title="8">{
                 select </span>{
-                case event, ok := &lt;-a.watcher.Events:<span class="cov5" title="3">
-                        if !ok </span><span class="cov1" title="1">{
+                case event, ok := &lt;-a.watcher.Events:<span class="cov4" title="2">
+                        if !ok </span><span class="cov0" title="0">{
                                 return
                         }</span>
                         <span class="cov4" title="2">if !isPythonFileEvent(event) </span><span class="cov0" title="0">{
@@ -223,11 +223,11 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="6">{
                                 return
                         }</span>
                         <span class="cov0" title="0">a.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-a.stopCh:<span class="cov7" title="5">
+                case &lt;-a.stopCh:<span class="cov8" title="6">
                         if debounceTimer != nil </span><span class="cov1" title="1">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov7" title="5">return</span>
+                        <span class="cov8" title="6">return</span>
                 }
         }
 }
@@ -1329,15 +1329,15 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string) (AppServer, e
         <span class="cov10" title="121">d.mu.RLock()
         app, ok := d.apps[key]
         d.mu.RUnlock()
-        if ok </span><span class="cov9" title="98">{
+        if ok </span><span class="cov9" title="97">{
                 return app, nil
         }</span>
 
-        <span class="cov6" title="23">d.mu.Lock()
+        <span class="cov6" title="24">d.mu.Lock()
         defer d.mu.Unlock()
 
         app, ok = d.apps[key]
-        if ok </span><span class="cov1" title="1">{
+        if ok </span><span class="cov2" title="2">{
                 return app, nil
         }</span>
 
@@ -1572,9 +1572,8 @@ func init() <span class="cov1" title="1">{
 
 // PermissionByPythonDir implements on-demand TLS permission by checking that the
 // requested hostname is of the form {slug}.{domain_suffix} (exactly one label
-// before the suffix), and that filepath.Join(root, slug) exists as a directory,
-// optionally with a marker path inside it. Users can pair this with a dynamic
-// python block using working_dir "{http.request.host.labels.2}/" when
+// before the suffix), and that filepath.Join(root, slug) exists as a directory.
+// Users can pair this with a dynamic python block using working_dir "{http.request.host.labels.2}/" when
 // slug.appdomain.com uses labels.2 == slug for a three-part host.
 //
 // Implements [caddytls.OnDemandPermission] as tls.permission.python_dir.
@@ -1583,127 +1582,101 @@ type PermissionByPythonDir struct {
         Root string `json:"root,omitempty"`
         // Registered domain suffix, e.g. appdomain.com (no leading dot). Hostname must be {slug}.{domain_suffix}.
         DomainSuffix string `json:"domain_suffix,omitempty"`
-        // If non-empty, this path relative to the app directory must exist (file or subdirectory).
-        RequireRegularFile string `json:"require_regular_file,omitempty"`
 
         rootAbs    string
         suffixNorm string
 }
 
 // CaddyModule returns the Caddy module information.
-func (PermissionByPythonDir) CaddyModule() caddy.ModuleInfo <span class="cov3" title="2">{
+func (PermissionByPythonDir) CaddyModule() caddy.ModuleInfo <span class="cov4" title="2">{
         return caddy.ModuleInfo{
                 ID:  "tls.permission.python_dir",
-                New: func() caddy.Module </span><span class="cov3" title="2">{ return new(PermissionByPythonDir) }</span>,
+                New: func() caddy.Module </span><span class="cov4" title="2">{ return new(PermissionByPythonDir) }</span>,
         }
 }
 
 var validSlugSegment = regexp.MustCompile(`^(?:[a-z0-9]|[a-z0-9][a-z0-9_-]*[a-z0-9])$`)
 
 // Provision validates configuration and resolves Root to an absolute path.
-func (p *PermissionByPythonDir) Provision(ctx caddy.Context) error <span class="cov8" title="6">{
+func (p *PermissionByPythonDir) Provision(ctx caddy.Context) error <span class="cov8" title="4">{
         _ = ctx
         if strings.TrimSpace(p.Root) == "" </span><span class="cov1" title="1">{
                 return fmt.Errorf("tls.permission.python_dir: root is required")
         }</span>
-        <span class="cov7" title="5">if strings.TrimSpace(p.DomainSuffix) == "" </span><span class="cov1" title="1">{
+        <span class="cov7" title="3">if strings.TrimSpace(p.DomainSuffix) == "" </span><span class="cov1" title="1">{
                 return fmt.Errorf("tls.permission.python_dir: domain_suffix is required")
         }</span>
-        <span class="cov6" title="4">abs, err := filepath.Abs(p.Root)
+        <span class="cov4" title="2">abs, err := filepath.Abs(p.Root)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("tls.permission.python_dir: resolving root: %w", err)
         }</span>
-        <span class="cov6" title="4">rootEval, err := filepath.EvalSymlinks(abs)
+        <span class="cov4" title="2">rootEval, err := filepath.EvalSymlinks(abs)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("tls.permission.python_dir: resolving root symlink: %w", err)
         }</span>
-        <span class="cov6" title="4">st, err := os.Stat(rootEval)
+        <span class="cov4" title="2">st, err := os.Stat(rootEval)
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("tls.permission.python_dir: stat root %q: %w", rootEval, err)
         }</span>
-        <span class="cov6" title="4">if !st.IsDir() </span><span class="cov0" title="0">{
+        <span class="cov4" title="2">if !st.IsDir() </span><span class="cov0" title="0">{
                 return fmt.Errorf("tls.permission.python_dir: root %q is not a directory", rootEval)
         }</span>
-        <span class="cov6" title="4">p.rootAbs = filepath.Clean(rootEval)
+        <span class="cov4" title="2">p.rootAbs = filepath.Clean(rootEval)
 
         s := strings.ToLower(strings.TrimSpace(p.DomainSuffix))
         s = strings.Trim(s, ".")
         p.suffixNorm = s
 
-        if p.RequireRegularFile != "" </span><span class="cov3" title="2">{
-                cp := filepath.ToSlash(filepath.Clean(p.RequireRegularFile))
-                if cp == "" || cp == "." || cp == ".." || strings.HasPrefix(cp, "../") || strings.Contains(cp, "/../") || filepath.IsAbs(p.RequireRegularFile) </span><span class="cov0" title="0">{
-                        return fmt.Errorf("tls.permission.python_dir: require_regular_file must be a non-empty relative path without ..")
-                }</span>
-        }
-        <span class="cov6" title="4">return nil</span>
+        return nil</span>
 }
 
-func pathWithinRoot(rootCleanAbs, resolved string) bool <span class="cov10" title="10">{
+func pathWithinRoot(rootCleanAbs, resolved string) bool <span class="cov10" title="5">{
         rel, err := filepath.Rel(rootCleanAbs, resolved)
         if err != nil </span><span class="cov0" title="0">{
                 return false
         }</span>
-        <span class="cov10" title="10">return rel != ".." &amp;&amp; !strings.HasPrefix(rel, ".."+string(os.PathSeparator))</span>
+        <span class="cov10" title="5">return rel != ".." &amp;&amp; !strings.HasPrefix(rel, ".."+string(os.PathSeparator))</span>
 }
 
 // CertificateAllowed implements [caddytls.OnDemandPermission].
-func (p *PermissionByPythonDir) CertificateAllowed(_ context.Context, name string) error <span class="cov8" title="7">{
+func (p *PermissionByPythonDir) CertificateAllowed(_ context.Context, name string) error <span class="cov10" title="5">{
         host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), "."))
         if host == "" </span><span class="cov0" title="0">{
                 return fmt.Errorf("%w", caddytls.ErrPermissionDenied)
         }</span>
 
-        <span class="cov8" title="7">suffixNeedle := "." + p.suffixNorm
+        <span class="cov10" title="5">suffixNeedle := "." + p.suffixNorm
         if !strings.HasSuffix(host, suffixNeedle) </span><span class="cov1" title="1">{
                 return fmt.Errorf("%w", caddytls.ErrPermissionDenied)
         }</span>
-        <span class="cov8" title="6">slug := strings.TrimSuffix(host, suffixNeedle)
+        <span class="cov8" title="4">slug := strings.TrimSuffix(host, suffixNeedle)
         if slug == "" || strings.Contains(slug, ".") </span><span class="cov1" title="1">{
                 return fmt.Errorf("%w", caddytls.ErrPermissionDenied)
         }</span>
-        <span class="cov7" title="5">if !validSlugSegment.MatchString(slug) </span><span class="cov0" title="0">{
+        <span class="cov7" title="3">if !validSlugSegment.MatchString(slug) </span><span class="cov0" title="0">{
                 return fmt.Errorf("%w", caddytls.ErrPermissionDenied)
         }</span>
 
-        <span class="cov7" title="5">dirPath := filepath.Join(p.rootAbs, slug)
+        <span class="cov7" title="3">dirPath := filepath.Join(p.rootAbs, slug)
         dirPath = filepath.Clean(dirPath)
         if !pathWithinRoot(p.rootAbs, dirPath) </span><span class="cov0" title="0">{
                 return fmt.Errorf("%w", caddytls.ErrPermissionDenied)
         }</span>
 
-        <span class="cov7" title="5">dirResolved, err := filepath.EvalSymlinks(dirPath)
+        <span class="cov7" title="3">dirResolved, err := filepath.EvalSymlinks(dirPath)
         if err != nil </span><span class="cov1" title="1">{
                 return fmt.Errorf("%w", caddytls.ErrPermissionDenied)
         }</span>
-        <span class="cov6" title="4">if !pathWithinRoot(p.rootAbs, filepath.Clean(dirResolved)) </span><span class="cov1" title="1">{
+        <span class="cov4" title="2">if !pathWithinRoot(p.rootAbs, filepath.Clean(dirResolved)) </span><span class="cov1" title="1">{
                 return fmt.Errorf("%w", caddytls.ErrPermissionDenied)
         }</span>
 
-        <span class="cov5" title="3">st, err := os.Stat(dirResolved)
+        <span class="cov1" title="1">st, err := os.Stat(dirResolved)
         if err != nil || !st.IsDir() </span><span class="cov0" title="0">{
                 return fmt.Errorf("%w", caddytls.ErrPermissionDenied)
         }</span>
 
-        <span class="cov5" title="3">if p.RequireRegularFile != "" </span><span class="cov3" title="2">{
-                marker := filepath.Join(dirResolved, filepath.FromSlash(filepath.ToSlash(filepath.Clean(p.RequireRegularFile))))
-                markerResolved, err := filepath.EvalSymlinks(marker)
-                if err != nil </span><span class="cov1" title="1">{
-                        return fmt.Errorf("%w", caddytls.ErrPermissionDenied)
-                }</span>
-                <span class="cov1" title="1">if !pathWithinRoot(dirResolved, filepath.Clean(markerResolved)) </span><span class="cov0" title="0">{
-                        return fmt.Errorf("%w", caddytls.ErrPermissionDenied)
-                }</span>
-                <span class="cov1" title="1">stM, err := os.Stat(markerResolved)
-                if err != nil </span><span class="cov0" title="0">{
-                        return fmt.Errorf("%w", caddytls.ErrPermissionDenied)
-                }</span>
-                <span class="cov1" title="1">if !stM.Mode().IsRegular() &amp;&amp; !stM.IsDir() </span><span class="cov0" title="0">{
-                        return fmt.Errorf("%w", caddytls.ErrPermissionDenied)
-                }</span>
-        }
-
-        <span class="cov3" title="2">return nil</span>
+        <span class="cov1" title="1">return nil</span>
 }
 
 // UnmarshalCaddyfile implements [caddyfile.Unmarshaler].
@@ -1711,10 +1684,9 @@ func (p *PermissionByPythonDir) CertificateAllowed(_ context.Context, name strin
 //        python_dir {
 //            root /home/server
 //            domain_suffix appdomain.com
-//            require_regular_file main.py
 //        }
 func (p *PermissionByPythonDir) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span class="cov1" title="1">{
-        for d.Next() </span><span class="cov5" title="3">{
+        for d.Next() </span><span class="cov4" title="2">{
                 switch d.Val() </span>{
                 case "root":<span class="cov1" title="1">
                         if !d.Args(&amp;p.Root) </span><span class="cov0" title="0">{
@@ -1722,10 +1694,6 @@ func (p *PermissionByPythonDir) UnmarshalCaddyfile(d *caddyfile.Dispenser) error
                         }</span>
                 case "domain_suffix":<span class="cov1" title="1">
                         if !d.Args(&amp;p.DomainSuffix) </span><span class="cov0" title="0">{
-                                return d.ArgErr()
-                        }</span>
-                case "require_regular_file":<span class="cov1" title="1">
-                        if !d.Args(&amp;p.RequireRegularFile) </span><span class="cov0" title="0">{
                                 return d.ArgErr()
                         }</span>
                 default:<span class="cov0" title="0">
