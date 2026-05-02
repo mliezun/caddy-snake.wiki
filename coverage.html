@@ -57,9 +57,9 @@
 				
 				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (84.0%)</option>
 				
-				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (66.3%)</option>
+				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (66.6%)</option>
 				
-				<option value="file2">github.com/mliezun/caddy-snake/dynamic.go (50.3%)</option>
+				<option value="file2">github.com/mliezun/caddy-snake/dynamic.go (49.7%)</option>
 				
 				<option value="file3">github.com/mliezun/caddy-snake/proc_linux.go (100.0%)</option>
 				
@@ -643,10 +643,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="5">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov4" title="5">{
+        if b == nil </span><span class="cov4" title="4">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov0" title="0">return b.([]byte)</span>
+        <span class="cov1" title="1">return b.([]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="5">{
@@ -1329,15 +1329,15 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string) (AppServer, e
         <span class="cov10" title="122">d.mu.RLock()
         app, ok := d.apps[key]
         d.mu.RUnlock()
-        if ok </span><span class="cov9" title="97">{
+        if ok </span><span class="cov9" title="99">{
                 return app, nil
         }</span>
 
-        <span class="cov7" title="25">d.mu.Lock()
+        <span class="cov6" title="23">d.mu.Lock()
         defer d.mu.Unlock()
 
         app, ok = d.apps[key]
-        if ok </span><span class="cov2" title="2">{
+        if ok </span><span class="cov0" title="0">{
                 return app, nil
         }</span>
 
