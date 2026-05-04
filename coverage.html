@@ -57,7 +57,7 @@
 				
 				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (84.0%)</option>
 				
-				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (66.3%)</option>
+				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (66.6%)</option>
 				
 				<option value="file2">github.com/mliezun/caddy-snake/dynamic.go (49.7%)</option>
 				
@@ -643,10 +643,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="5">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov4" title="5">{
+        if b == nil </span><span class="cov4" title="4">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov0" title="0">return b.([]byte)</span>
+        <span class="cov1" title="1">return b.([]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="5">{
@@ -805,22 +805,22 @@ func (w *PythonWorker) dialWithRetry(ctx context.Context) (net.Conn, error) <spa
         const maxRetries = 5
         const baseDelay = 100 * time.Millisecond
 
-        for attempt := 0; attempt &lt; maxRetries; attempt++ </span><span class="cov7" title="16">{
+        for attempt := 0; attempt &lt; maxRetries; attempt++ </span><span class="cov7" title="17">{
                 conn, err := net.Dial(w.DialNet, w.DialAddr)
                 if err == nil </span><span class="cov5" title="6">{
                         return conn, nil
                 }</span>
 
-                <span class="cov6" title="10">if attempt == maxRetries-1 </span><span class="cov1" title="1">{
+                <span class="cov6" title="11">if attempt == maxRetries-1 </span><span class="cov1" title="1">{
                         return nil, fmt.Errorf("failed to connect after %d attempts: %w", maxRetries, err)
                 }</span>
 
-                <span class="cov6" title="9">delay := baseDelay * time.Duration(1&lt;&lt;attempt)
+                <span class="cov6" title="10">delay := baseDelay * time.Duration(1&lt;&lt;attempt)
 
                 select </span>{
                 case &lt;-ctx.Done():<span class="cov0" title="0">
                         return nil, ctx.Err()</span>
-                case &lt;-time.After(delay):<span class="cov6" title="9"></span>
+                case &lt;-time.After(delay):<span class="cov6" title="10"></span>
                 }
         }
 
