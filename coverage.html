@@ -57,7 +57,7 @@
 				
 				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (84.0%)</option>
 				
-				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (67.0%)</option>
+				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (66.7%)</option>
 				
 				<option value="file2">github.com/mliezun/caddy-snake/dynamic.go (49.7%)</option>
 				
@@ -670,10 +670,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="5">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov4" title="4">{
+        if b == nil </span><span class="cov4" title="5">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov1" title="1">return b.([]byte)</span>
+        <span class="cov0" title="0">return b.([]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="5">{
@@ -1420,8 +1420,8 @@ func (d *DynamicApp) watchForChanges() <span class="cov1" title="1">{
 
         for </span><span class="cov1" title="1">{
                 select </span>{
-                case event, ok := &lt;-d.watcher.Events:<span class="cov1" title="1">
-                        if !ok </span><span class="cov1" title="1">{
+                case event, ok := &lt;-d.watcher.Events:<span class="cov0" title="0">
+                        if !ok </span><span class="cov0" title="0">{
                                 return
                         }</span>
                         <span class="cov0" title="0">if !isPythonFileEvent(event) </span><span class="cov0" title="0">{
@@ -1466,11 +1466,11 @@ func (d *DynamicApp) watchForChanges() <span class="cov1" title="1">{
                                 return
                         }</span>
                         <span class="cov0" title="0">d.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-d.stopCh:<span class="cov0" title="0">
+                case &lt;-d.stopCh:<span class="cov1" title="1">
                         if debounceTimer != nil </span><span class="cov0" title="0">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov0" title="0">return</span>
+                        <span class="cov1" title="1">return</span>
                 }
         }
 }
