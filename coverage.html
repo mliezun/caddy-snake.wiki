@@ -57,7 +57,7 @@
 				
 				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (84.0%)</option>
 				
-				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (66.7%)</option>
+				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (67.0%)</option>
 				
 				<option value="file2">github.com/mliezun/caddy-snake/dynamic.go (49.7%)</option>
 				
@@ -670,10 +670,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="5">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov4" title="5">{
+        if b == nil </span><span class="cov4" title="4">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov0" title="0">return b.([]byte)</span>
+        <span class="cov1" title="1">return b.([]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="5">{
