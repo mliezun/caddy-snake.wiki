@@ -55,11 +55,11 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (84.0%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (86.7%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/caddysnake.go (67.0%)</option>
 				
-				<option value="file2">github.com/mliezun/caddy-snake/dynamic.go (49.7%)</option>
+				<option value="file2">github.com/mliezun/caddy-snake/dynamic.go (50.3%)</option>
 				
 				<option value="file3">github.com/mliezun/caddy-snake/proc_linux.go (100.0%)</option>
 				
@@ -218,16 +218,16 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="6">{
                         <span class="cov4" title="2">debounceTimer = time.AfterFunc(debounceDuration, func() </span><span class="cov1" title="1">{
                                 a.reload()
                         }</span>)
-                case err, ok := &lt;-a.watcher.Errors:<span class="cov0" title="0">
-                        if !ok </span><span class="cov0" title="0">{
+                case err, ok := &lt;-a.watcher.Errors:<span class="cov1" title="1">
+                        if !ok </span><span class="cov1" title="1">{
                                 return
                         }</span>
                         <span class="cov0" title="0">a.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-a.stopCh:<span class="cov8" title="6">
+                case &lt;-a.stopCh:<span class="cov7" title="5">
                         if debounceTimer != nil </span><span class="cov1" title="1">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov8" title="6">return</span>
+                        <span class="cov7" title="5">return</span>
                 }
         }
 }
@@ -1355,15 +1355,15 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string) (AppServer, e
         <span class="cov10" title="122">d.mu.RLock()
         app, ok := d.apps[key]
         d.mu.RUnlock()
-        if ok </span><span class="cov9" title="99">{
+        if ok </span><span class="cov9" title="98">{
                 return app, nil
         }</span>
 
-        <span class="cov6" title="23">d.mu.Lock()
+        <span class="cov6" title="24">d.mu.Lock()
         defer d.mu.Unlock()
 
         app, ok = d.apps[key]
-        if ok </span><span class="cov0" title="0">{
+        if ok </span><span class="cov1" title="1">{
                 return app, nil
         }</span>
 
