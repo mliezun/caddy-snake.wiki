@@ -57,9 +57,9 @@
 				
 				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (84.0%)</option>
 				
-				<option value="file1">github.com/mliezun/caddy-snake/cache_server.go (72.9%)</option>
+				<option value="file1">github.com/mliezun/caddy-snake/cache_server.go (70.7%)</option>
 				
-				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (65.1%)</option>
+				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (64.9%)</option>
 				
 				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (49.7%)</option>
 				
@@ -310,6 +310,9 @@ import (
         "fmt"
         "io"
         "net"
+        "os"
+        "path/filepath"
+        "runtime"
         "strconv"
         "strings"
         "sync"
@@ -323,8 +326,11 @@ const (
         EnvCaddysnakeCacheTimeoutSeconds = "CADDYSNAKE_CACHE_TIMEOUT"
 )
 
-// Default TCP read/connect timeout hint for clients (seconds); client may ignore.
+// DefaultCacheClientTimeoutSec is a TCP/read timeout hint for clients (seconds); client may ignore.
 const DefaultCacheClientTimeoutSec = 30
+
+// cacheAddrUnixScheme prefixes CADDYSNAKE_CACHE_ADDR when listening on a Unix domain socket.
+const cacheAddrUnixScheme = "unix://"
 
 // Resource limits (conservative defaults).
 const (
@@ -786,36 +792,78 @@ func respReadArray(r *bufio.Reader) ([][]byte, error) <span class="cov7" title="
         <span class="cov7" title="16">return out, nil</span>
 }
 
-// --- TCP server ---
+// --- IPC server (Unix socket on unix-like OS; loopback TCP on Windows) ---
 
-type cacheTCPServer struct {
+type cacheServer struct {
         store   *cacheStore
         ln      net.Listener
         done    chan struct{}
         closeMu sync.Mutex
         closed  bool
-        addr    string // host:port
+        // addr is CADDYSNAKE_CACHE_ADDR: "unix://" + filesystem path, or "127.0.0.1:&lt;port&gt;" on Windows.
+        addr    string
+        sockDir string // non-empty when using a Unix socket — removed on Close
 }
 
-func startCacheTCPServer() (*cacheTCPServer, error) <span class="cov6" title="13">{
+func startCacheServer() (*cacheServer, error) <span class="cov6" title="13">{
+        if runtime.GOOS == "windows" </span><span class="cov0" title="0">{
+                return startCacheServerTCPOnly()
+        }</span>
+        <span class="cov6" title="13">return startCacheServerUnixSocket()</span>
+}
+
+func startCacheServerTCPOnly() (*cacheServer, error) <span class="cov0" title="0">{
         ln, err := net.Listen("tcp", "127.0.0.1:0")
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov6" title="13">addr := ln.Addr().String()
-        s := &amp;cacheTCPServer{
+        <span class="cov0" title="0">s := &amp;cacheServer{
                 store: newCacheStore(),
                 ln:    ln,
                 done:  make(chan struct{}),
-                addr:  addr,
+                addr:  ln.Addr().String(),
         }
         go s.acceptLoop()
         return s, nil</span>
 }
 
-func (s *cacheTCPServer) Addr() string <span class="cov6" title="13">{ return s.addr }</span>
+func startCacheServerUnixSocket() (*cacheServer, error) <span class="cov6" title="13">{
+        dir, err := os.MkdirTemp("", "cs-*")
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov6" title="13">if chErr := os.Chmod(dir, 0o700); chErr != nil </span><span class="cov0" title="0">{
+                os.RemoveAll(dir)
+                return nil, chErr
+        }</span>
+        <span class="cov6" title="13">path := filepath.Join(dir, "cache.sock")
+        _ = os.Remove(path)
+        ln, err := net.Listen("unix", path)
+        if err != nil </span><span class="cov0" title="0">{
+                os.RemoveAll(dir)
+                return nil, err
+        }</span>
+        <span class="cov6" title="13">absPath, err := filepath.Abs(path)
+        if err != nil </span><span class="cov0" title="0">{
+                ln.Close()
+                os.RemoveAll(dir)
+                return nil, err
+        }</span>
+        <span class="cov6" title="13">envAddr := cacheAddrUnixScheme + filepath.ToSlash(absPath)
+        s := &amp;cacheServer{
+                store:   newCacheStore(),
+                ln:      ln,
+                done:    make(chan struct{}),
+                addr:    envAddr,
+                sockDir: dir,
+        }
+        go s.acceptLoop()
+        return s, nil</span>
+}
 
-func (s *cacheTCPServer) Close() error <span class="cov6" title="12">{
+func (s *cacheServer) Addr() string <span class="cov6" title="13">{ return s.addr }</span>
+
+func (s *cacheServer) Close() error <span class="cov6" title="12">{
         s.closeMu.Lock()
         if s.closed </span><span class="cov0" title="0">{
                 s.closeMu.Unlock()
@@ -825,24 +873,27 @@ func (s *cacheTCPServer) Close() error <span class="cov6" title="12">{
         s.closeMu.Unlock()
         err := s.ln.Close()
         &lt;-s.done
-        return err</span>
+        if s.sockDir != "" </span><span class="cov6" title="12">{
+                _ = os.RemoveAll(s.sockDir)
+        }</span>
+        <span class="cov6" title="12">return err</span>
 }
 
-func (s *cacheTCPServer) acceptLoop() <span class="cov6" title="13">{
+func (s *cacheServer) acceptLoop() <span class="cov6" title="13">{
         defer close(s.done)
         for </span><span class="cov7" title="18">{
                 conn, err := s.ln.Accept()
                 if err != nil </span><span class="cov6" title="12">{
                         return
                 }</span>
-                <span class="cov4" title="5">if tcp, ok := conn.(*net.TCPConn); ok </span><span class="cov4" title="5">{
+                <span class="cov4" title="5">if tcp, ok := conn.(*net.TCPConn); ok </span><span class="cov0" title="0">{
                         _ = tcp.SetNoDelay(true)
                 }</span>
                 <span class="cov4" title="5">go s.handleConn(conn)</span>
         }
 }
 
-func (s *cacheTCPServer) handleConn(conn net.Conn) <span class="cov4" title="5">{
+func (s *cacheServer) handleConn(conn net.Conn) <span class="cov4" title="5">{
         defer conn.Close()
         r := bufio.NewReader(conn)
         w := bufio.NewWriter(conn)
@@ -1042,7 +1093,7 @@ type CaddySnake struct {
         PythonPath string `json:"python_path,omitempty"`
         logger     *zap.Logger
         app        AppServer
-        cacheSrv   *cacheTCPServer
+        cacheSrv   *cacheServer
 }
 
 // effectivePythonRuntime returns the runtime string passed to the Python worker.
@@ -1155,7 +1206,7 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
         var err error
         f.logger = ctx.Logger(f)
 
-        cs, err := startCacheTCPServer()
+        cs, err := startCacheServer()
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("in-process cache: %w", err)
         }</span>
@@ -1464,10 +1515,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="5">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov4" title="4">{
+        if b == nil </span><span class="cov4" title="5">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov1" title="1">return b.([]byte)</span>
+        <span class="cov0" title="0">return b.([]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="5">{
