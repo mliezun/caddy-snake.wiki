@@ -1692,22 +1692,22 @@ func (w *PythonWorker) dialWithRetry(ctx context.Context) (net.Conn, error) <spa
         const baseDelay = 100 * time.Millisecond
 
         var dialer net.Dialer
-        for attempt := 0; attempt &lt; maxRetries; attempt++ </span><span class="cov7" title="15">{
+        for attempt := 0; attempt &lt; maxRetries; attempt++ </span><span class="cov7" title="16">{
                 conn, err := dialer.DialContext(ctx, w.DialNet, w.DialAddr)
                 if err == nil </span><span class="cov5" title="6">{
                         return conn, nil
                 }</span>
 
-                <span class="cov6" title="9">if attempt == maxRetries-1 </span><span class="cov1" title="1">{
+                <span class="cov6" title="10">if attempt == maxRetries-1 </span><span class="cov1" title="1">{
                         return nil, fmt.Errorf("failed to connect after %d attempts: %w", maxRetries, err)
                 }</span>
 
-                <span class="cov5" title="8">delay := baseDelay * time.Duration(1&lt;&lt;attempt)
+                <span class="cov6" title="9">delay := baseDelay * time.Duration(1&lt;&lt;attempt)
 
                 select </span>{
                 case &lt;-ctx.Done():<span class="cov0" title="0">
                         return nil, ctx.Err()</span>
-                case &lt;-time.After(delay):<span class="cov5" title="8"></span>
+                case &lt;-time.After(delay):<span class="cov6" title="9"></span>
                 }
         }
 
@@ -2123,7 +2123,7 @@ var validModulePattern = regexp.MustCompile(`^[a-zA-Z_][\w.]*:[a-zA-Z_]\w*$`)
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
 func hasDotDotSegment(path string) bool <span class="cov7" title="133">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="1423">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="1425">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="273">{
                 if seg == ".." </span><span class="cov2" title="4">{
