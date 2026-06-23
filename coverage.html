@@ -1692,22 +1692,22 @@ func (w *PythonWorker) dialWithRetry(ctx context.Context) (net.Conn, error) <spa
         const baseDelay = 100 * time.Millisecond
 
         var dialer net.Dialer
-        for attempt := 0; attempt &lt; maxRetries; attempt++ </span><span class="cov7" title="17">{
+        for attempt := 0; attempt &lt; maxRetries; attempt++ </span><span class="cov7" title="16">{
                 conn, err := dialer.DialContext(ctx, w.DialNet, w.DialAddr)
                 if err == nil </span><span class="cov5" title="6">{
                         return conn, nil
                 }</span>
 
-                <span class="cov6" title="11">if attempt == maxRetries-1 </span><span class="cov1" title="1">{
+                <span class="cov6" title="10">if attempt == maxRetries-1 </span><span class="cov1" title="1">{
                         return nil, fmt.Errorf("failed to connect after %d attempts: %w", maxRetries, err)
                 }</span>
 
-                <span class="cov6" title="10">delay := baseDelay * time.Duration(1&lt;&lt;attempt)
+                <span class="cov6" title="9">delay := baseDelay * time.Duration(1&lt;&lt;attempt)
 
                 select </span>{
                 case &lt;-ctx.Done():<span class="cov0" title="0">
                         return nil, ctx.Err()</span>
-                case &lt;-time.After(delay):<span class="cov6" title="10"></span>
+                case &lt;-time.After(delay):<span class="cov6" title="9"></span>
                 }
         }
 
