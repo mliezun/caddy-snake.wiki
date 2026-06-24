@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (84.0%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (85.3%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cache_server.go (70.7%)</option>
 				
@@ -202,8 +202,8 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="6">{
 
         for </span><span class="cov10" title="8">{
                 select </span>{
-                case event, ok := &lt;-a.watcher.Events:<span class="cov4" title="2">
-                        if !ok </span><span class="cov0" title="0">{
+                case event, ok := &lt;-a.watcher.Events:<span class="cov5" title="3">
+                        if !ok </span><span class="cov1" title="1">{
                                 return
                         }</span>
                         <span class="cov4" title="2">if !isPythonFileEvent(event) </span><span class="cov0" title="0">{
@@ -225,11 +225,11 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="6">{
                                 return
                         }</span>
                         <span class="cov0" title="0">a.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-a.stopCh:<span class="cov8" title="6">
+                case &lt;-a.stopCh:<span class="cov7" title="5">
                         if debounceTimer != nil </span><span class="cov1" title="1">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov8" title="6">return</span>
+                        <span class="cov7" title="5">return</span>
                 }
         }
 }
@@ -2124,7 +2124,7 @@ var validModulePattern = regexp.MustCompile(`^[a-zA-Z_][\w.]*:[a-zA-Z_]\w*$`)
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
 func hasDotDotSegment(path string) bool <span class="cov7" title="133">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="1425">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="1424">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="273">{
                 if seg == ".." </span><span class="cov2" title="4">{
