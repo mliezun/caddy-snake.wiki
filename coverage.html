@@ -59,7 +59,7 @@
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cache_server.go (70.7%)</option>
 				
-				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (66.1%)</option>
+				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (65.9%)</option>
 				
 				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (48.4%)</option>
 				
@@ -1546,10 +1546,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="5">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov4" title="4">{
+        if b == nil </span><span class="cov4" title="5">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov1" title="1">return b.([]byte)</span>
+        <span class="cov0" title="0">return b.([]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="5">{
@@ -1724,13 +1724,13 @@ func waitForPortFile(path string, timeout time.Duration) (int, error) <span clas
 func waitForUnixSocket(path string, timeout time.Duration) error <span class="cov6" title="10">{
         deadline := time.Now().Add(timeout)
         var dialer net.Dialer
-        for time.Now().Before(deadline) </span><span class="cov8" title="27">{
+        for time.Now().Before(deadline) </span><span class="cov7" title="20">{
                 conn, err := dialer.DialContext(context.Background(), "unix", path)
                 if err == nil </span><span class="cov5" title="9">{
                         conn.Close()
                         return nil
                 }</span>
-                <span class="cov7" title="18">time.Sleep(50 * time.Millisecond)</span>
+                <span class="cov6" title="11">time.Sleep(50 * time.Millisecond)</span>
         }
         <span class="cov1" title="1">return fmt.Errorf("unix socket %s not ready within %v", path, timeout)</span>
 }
@@ -2174,7 +2174,7 @@ var validModulePattern = regexp.MustCompile(`^[a-zA-Z_][\w.]*:[a-zA-Z_]\w*$`)
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
 func hasDotDotSegment(path string) bool <span class="cov7" title="137">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="1561">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="1560">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="284">{
                 if seg == ".." </span><span class="cov2" title="5">{
