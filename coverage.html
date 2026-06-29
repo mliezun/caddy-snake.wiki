@@ -59,7 +59,7 @@
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cache_server.go (70.7%)</option>
 				
-				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (65.9%)</option>
+				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (66.1%)</option>
 				
 				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (48.4%)</option>
 				
@@ -150,14 +150,14 @@ func handleNewDirEvent(event fsnotify.Event, watcher *fsnotify.Watcher) <span cl
 // files in the working directory change. It watches for .py file modifications
 // and reloads the app after a debounce period to group rapid changes.
 type AutoreloadableApp struct {
-        mu                   sync.RWMutex
-        app                  AppServer
-        factory              func() (AppServer, error)
-        watcher              *fsnotify.Watcher
-        stopCh               chan struct{}
-        logger               *zap.Logger
-        workingDir           string
-        exitOnReloadFailure   func(code int) // if set, process exits on reload failure instead of serving 500
+        mu                  sync.RWMutex
+        app                 AppServer
+        factory             func() (AppServer, error)
+        watcher             *fsnotify.Watcher
+        stopCh              chan struct{}
+        logger              *zap.Logger
+        workingDir          string
+        exitOnReloadFailure func(code int) // if set, process exits on reload failure instead of serving 500
 }
 
 // NewAutoreloadableApp creates an AutoreloadableApp that wraps the given app and
@@ -1083,15 +1083,15 @@ type AppServer interface {
 
 // CaddySnake module that communicates with a Python app
 type CaddySnake struct {
-        ModuleWsgi string `json:"module_wsgi,omitempty"`
-        ModuleAsgi string `json:"module_asgi,omitempty"`
-        ModuleEsgi string `json:"module_esgi,omitempty"`
-        Runtime    string `json:"runtime,omitempty"`
-        Lifespan   string `json:"lifespan,omitempty"`
-        WorkingDir string `json:"working_dir,omitempty"`
-        VenvPath   string `json:"venv_path,omitempty"`
-        Workers    string `json:"workers,omitempty"`
-        Autoreload string `json:"autoreload,omitempty"`
+        ModuleWsgi string            `json:"module_wsgi,omitempty"`
+        ModuleAsgi string            `json:"module_asgi,omitempty"`
+        ModuleEsgi string            `json:"module_esgi,omitempty"`
+        Runtime    string            `json:"runtime,omitempty"`
+        Lifespan   string            `json:"lifespan,omitempty"`
+        WorkingDir string            `json:"working_dir,omitempty"`
+        VenvPath   string            `json:"venv_path,omitempty"`
+        Workers    string            `json:"workers,omitempty"`
+        Autoreload string            `json:"autoreload,omitempty"`
         PythonPath string            `json:"python_path,omitempty"`
         EnvFiles   []string          `json:"env_files,omitempty"`
         EnvVars    map[string]string `json:"env_vars,omitempty"`
@@ -1546,10 +1546,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="5">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov4" title="5">{
+        if b == nil </span><span class="cov4" title="4">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov0" title="0">return b.([]byte)</span>
+        <span class="cov1" title="1">return b.([]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="5">{
@@ -2266,15 +2266,15 @@ type appFactory func(resolvedModule, resolvedDir, resolvedVenv string, envFiles 
 // contains {host.labels.2}, each subdomain gets its own Python app instance
 // imported from the corresponding directory.
 type DynamicApp struct {
-        mu            sync.RWMutex
-        apps          map[string]AppServer
+        mu              sync.RWMutex
+        apps            map[string]AppServer
         modulePattern   string
         workingDir      string
         venvPath        string
         envFilePatterns []string
         envVarPatterns  map[string]string
         factory         appFactory
-        logger        *zap.Logger
+        logger          *zap.Logger
 
         // Autoreload fields
         autoreload          bool
@@ -2291,16 +2291,16 @@ type DynamicApp struct {
 // code 1 when app creation fails (e.g. app deleted), so the process can terminate.
 func NewDynamicApp(modulePattern, workingDir, venvPath string, envFilePatterns []string, envVarPatterns map[string]string, factory appFactory, logger *zap.Logger, autoreload bool, exitOnReloadFailure func(code int)) (*DynamicApp, error) <span class="cov4" title="18">{
         d := &amp;DynamicApp{
-                apps:                 make(map[string]AppServer),
-                modulePattern:        modulePattern,
-                workingDir:           workingDir,
-                venvPath:             venvPath,
-                envFilePatterns:      cloneEnvFiles(envFilePatterns),
-                envVarPatterns:       cloneEnvVars(envVarPatterns),
-                factory:              factory,
-                logger:               logger,
-                autoreload:           autoreload,
-                exitOnReloadFailure:  exitOnReloadFailure,
+                apps:                make(map[string]AppServer),
+                modulePattern:       modulePattern,
+                workingDir:          workingDir,
+                venvPath:            venvPath,
+                envFilePatterns:     cloneEnvFiles(envFilePatterns),
+                envVarPatterns:      cloneEnvVars(envVarPatterns),
+                factory:             factory,
+                logger:              logger,
+                autoreload:          autoreload,
+                exitOnReloadFailure: exitOnReloadFailure,
         }
 
         if autoreload </span><span class="cov1" title="1">{
