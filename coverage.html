@@ -1553,10 +1553,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="5">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov3" title="3">{
+        if b == nil </span><span class="cov4" title="4">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov2" title="2">return *b.(*[]byte)</span>
+        <span class="cov1" title="1">return *b.(*[]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="5">{
@@ -2180,7 +2180,7 @@ var validModulePattern = regexp.MustCompile(`^[a-zA-Z_][\w.]*:[a-zA-Z_]\w*$`)
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
 func hasDotDotSegment(path string) bool <span class="cov7" title="137">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="1562">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="1561">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="284">{
                 if seg == ".." </span><span class="cov2" title="5">{
