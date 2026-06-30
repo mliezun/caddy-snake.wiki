@@ -59,9 +59,9 @@
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cache_server.go (70.7%)</option>
 				
-				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (65.9%)</option>
+				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (66.0%)</option>
 				
-				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (48.9%)</option>
+				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (48.4%)</option>
 				
 				<option value="file4">github.com/mliezun/caddy-snake/env_file.go (75.6%)</option>
 				
@@ -1553,10 +1553,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="5">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov4" title="5">{
+        if b == nil </span><span class="cov4" title="4">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov0" title="0">return *b.(*[]byte)</span>
+        <span class="cov1" title="1">return *b.(*[]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="5">{
@@ -2180,7 +2180,7 @@ var validModulePattern = regexp.MustCompile(`^[a-zA-Z_][\w.]*:[a-zA-Z_]\w*$`)
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
 func hasDotDotSegment(path string) bool <span class="cov7" title="137">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="1560">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="1562">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="284">{
                 if seg == ".." </span><span class="cov2" title="5">{
@@ -2368,15 +2368,15 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
         <span class="cov6" title="122">d.mu.RLock()
         app, ok := d.apps[key]
         d.mu.RUnlock()
-        if ok </span><span class="cov6" title="98">{
+        if ok </span><span class="cov6" title="99">{
                 return app, nil
         }</span>
 
-        <span class="cov4" title="24">d.mu.Lock()
+        <span class="cov4" title="23">d.mu.Lock()
         defer d.mu.Unlock()
 
         app, ok = d.apps[key]
-        if ok </span><span class="cov1" title="1">{
+        if ok </span><span class="cov0" title="0">{
                 return app, nil
         }</span>
 
