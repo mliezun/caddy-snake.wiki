@@ -57,13 +57,13 @@
 				
 				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (85.7%)</option>
 				
-				<option value="file1">github.com/mliezun/caddy-snake/cache_server.go (70.7%)</option>
+				<option value="file1">github.com/mliezun/caddy-snake/cache_server.go (71.4%)</option>
 				
 				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (66.0%)</option>
 				
-				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (48.4%)</option>
+				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (48.9%)</option>
 				
-				<option value="file4">github.com/mliezun/caddy-snake/env_file.go (75.6%)</option>
+				<option value="file4">github.com/mliezun/caddy-snake/env_file.go (76.0%)</option>
 				
 				<option value="file5">github.com/mliezun/caddy-snake/proc_linux.go (100.0%)</option>
 				
@@ -229,16 +229,16 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="6">{
                         <span class="cov4" title="2">debounceTimer = time.AfterFunc(debounceDuration, func() </span><span class="cov1" title="1">{
                                 a.reload()
                         }</span>)
-                case err, ok := &lt;-a.watcher.Errors:<span class="cov4" title="2">
-                        if !ok </span><span class="cov4" title="2">{
+                case err, ok := &lt;-a.watcher.Errors:<span class="cov1" title="1">
+                        if !ok </span><span class="cov1" title="1">{
                                 return
                         }</span>
                         <span class="cov0" title="0">a.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-a.stopCh:<span class="cov5" title="3">
+                case &lt;-a.stopCh:<span class="cov7" title="4">
                         if debounceTimer != nil </span><span class="cov1" title="1">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov5" title="3">return</span>
+                        <span class="cov7" title="4">return</span>
                 }
         }
 }
@@ -318,10 +318,12 @@ import (
         "errors"
         "fmt"
         "io"
+        "math"
         "net"
         "os"
         "path/filepath"
         "runtime"
+        "sort"
         "strconv"
         "strings"
         "sync"
@@ -332,6 +334,7 @@ import (
 const (
         EnvCaddysnakeCacheAddr           = "CADDYSNAKE_CACHE_ADDR"
         EnvCaddysnakeWorkerInterface     = "CADDYSNAKE_WORKER_INTERFACE"
+        EnvCaddysnakeWorkerID            = "CADDYSNAKE_WORKER_ID"
         EnvCaddysnakeCacheTimeoutSeconds = "CADDYSNAKE_CACHE_TIMEOUT"
 )
 
@@ -343,45 +346,54 @@ const cacheAddrUnixScheme = "unix://"
 
 // Resource limits (conservative defaults).
 const (
-        maxCacheKeyLen        = 8192
-        maxCacheScalarLen     = 1 &lt;&lt; 20 // 1 MiB
-        maxCacheListElemLen   = 1 &lt;&lt; 20
-        maxCacheListLen       = 100_000
-        maxCacheKeys          = 1_000_000
-        maxRESPProtoLineBytes = 1 &lt;&lt; 20
+        maxCacheKeyLen         = 8192
+        maxCacheScalarLen      = 1 &lt;&lt; 20 // 1 MiB
+        maxCacheListElemLen    = 1 &lt;&lt; 20
+        maxCacheListLen        = 100_000
+        maxCacheKeys           = 1_000_000
+        maxRESPProtoLineBytes  = 1 &lt;&lt; 20
+        defaultCSKEYSLimit     = 1000
+        maxCSKEYSLimit         = 1000
+        maxSubscribeTimeoutSec = 300.0
 )
 
-var errCacheLimit = errors.New("limit")
+var (
+        errCacheLimit = errors.New("limit")
+        errWrongType  = errors.New("wrong type")
+)
 
 type entryKind int
 
 const (
         entryScalar entryKind = iota
         entryList
+        entrySet
 )
 
 type cacheEntry struct {
-        kind   entryKind
-        scalar []byte
-        list   [][]byte
-        expiry *time.Time // wall clock; nil = no expiry
+        kind    entryKind
+        scalar  []byte
+        list    [][]byte
+        members map[string][]byte // set: dedup by string(member bytes)
+        expiry  *time.Time        // wall clock; nil = no expiry
 }
 
-func (e *cacheEntry) expired(now time.Time) bool <span class="cov8" title="33">{
-        if e == nil || e.expiry == nil </span><span class="cov8" title="32">{
+func (e *cacheEntry) expired(now time.Time) bool <span class="cov8" title="71">{
+        if e == nil || e.expiry == nil </span><span class="cov8" title="69">{
                 return false
         }</span>
-        <span class="cov1" title="1">return !now.Before(*e.expiry)</span>
+        <span class="cov2" title="2">return !now.Before(*e.expiry)</span>
 }
 
 type cacheStore struct {
-        mu     sync.Mutex
-        data   map[string]*cacheEntry
-        conds  map[string]*sync.Cond // lazily created; all use &amp;mu
-        keyCap int                   //nolint:unused // reserved for future max-keys enforcement
+        mu      sync.Mutex
+        data    map[string]*cacheEntry
+        conds   map[string]*sync.Cond // lazily created; all use &amp;mu
+        closing bool
+        keyCap  int //nolint:unused // reserved for future max-keys enforcement
 }
 
-func newCacheStore() *cacheStore <span class="cov7" title="22">{
+func newCacheStore() *cacheStore <span class="cov7" title="36">{
         s := &amp;cacheStore{
                 data:  make(map[string]*cacheEntry),
                 conds: make(map[string]*sync.Cond),
@@ -389,74 +401,99 @@ func newCacheStore() *cacheStore <span class="cov7" title="22">{
         return s
 }</span>
 
-func (s *cacheStore) condForKey(key string) *sync.Cond <span class="cov4" title="4">{
+func (s *cacheStore) condForKey(key string) *sync.Cond <span class="cov3" title="5">{
         if c, ok := s.conds[key]; ok </span><span class="cov0" title="0">{
                 return c
         }</span>
-        <span class="cov4" title="4">c := sync.NewCond(&amp;s.mu)
+        <span class="cov3" title="5">c := sync.NewCond(&amp;s.mu)
         s.conds[key] = c
         return c</span>
 }
 
-func (s *cacheStore) dropCond(key string) <span class="cov3" title="3">{
+func (s *cacheStore) dropCond(key string) <span class="cov4" title="6">{
         delete(s.conds, key)
 }</span>
 
-func (s *cacheStore) broadcastKey(key string) <span class="cov7" title="22">{
-        if c := s.conds[key]; c != nil </span><span class="cov4" title="4">{
+func (s *cacheStore) broadcastKey(key string) <span class="cov7" title="32">{
+        if c := s.conds[key]; c != nil </span><span class="cov3" title="4">{
                 c.Broadcast()
         }</span>
 }
 
-func (s *cacheStore) deleteEntryLocked(key string) <span class="cov3" title="3">{
+func (s *cacheStore) deleteEntryLocked(key string) <span class="cov4" title="6">{
         delete(s.data, key)
         s.dropCond(key)
 }</span>
 
-func (s *cacheStore) checkKeyLen(key []byte) error <span class="cov9" title="46">{
+func (s *cacheStore) shutdownLocked() <span class="cov6" title="20">{
+        s.closing = true
+        for _, c := range s.conds </span><span class="cov2" title="2">{
+                c.Broadcast()
+        }</span>
+}
+
+func (s *cacheStore) Shutdown() <span class="cov6" title="20">{
+        s.mu.Lock()
+        s.shutdownLocked()
+        s.mu.Unlock()
+}</span>
+
+func (s *cacheStore) entryLocked(k string, now time.Time) (*cacheEntry, bool) <span class="cov8" title="61">{
+        e := s.data[k]
+        if e == nil </span><span class="cov5" title="9">{
+                return nil, false
+        }</span>
+        <span class="cov8" title="52">if e.expired(now) </span><span class="cov1" title="1">{
+                s.deleteEntryLocked(k)
+                return nil, false
+        }</span>
+        <span class="cov8" title="51">return e, true</span>
+}
+
+func (s *cacheStore) checkKeyLen(key []byte) error <span class="cov9" title="100">{
         if len(key) == 0 || len(key) &gt; maxCacheKeyLen </span><span class="cov0" title="0">{
                 return fmt.Errorf("%w: key size", errCacheLimit)
         }</span>
-        <span class="cov9" title="46">return nil</span>
+        <span class="cov9" title="100">return nil</span>
 }
 
-func sanitizeErrMsg(msg string) string <span class="cov0" title="0">{
+func sanitizeErrMsg(msg string) string <span class="cov2" title="2">{
         msg = strings.ReplaceAll(msg, "\r", " ")
         msg = strings.ReplaceAll(msg, "\n", " ")
         return msg
 }</span>
 
-func (s *cacheStore) checkScalarVal(v []byte) error <span class="cov5" title="7">{
+func (s *cacheStore) checkScalarVal(v []byte) error <span class="cov7" title="34">{
         if len(v) &gt; maxCacheScalarLen </span><span class="cov0" title="0">{
                 return fmt.Errorf("%w: value size", errCacheLimit)
         }</span>
-        <span class="cov5" title="7">return nil</span>
+        <span class="cov7" title="34">return nil</span>
 }
 
-func (s *cacheStore) checkElem(v []byte) error <span class="cov6" title="11">{
+func (s *cacheStore) checkElem(v []byte) error <span class="cov6" title="26">{
         if len(v) &gt; maxCacheListElemLen </span><span class="cov0" title="0">{
                 return fmt.Errorf("%w: list element size", errCacheLimit)
         }</span>
-        <span class="cov6" title="11">return nil</span>
+        <span class="cov6" title="26">return nil</span>
 }
 
-func (s *cacheStore) enforceKeysCap() error <span class="cov6" title="13">{
+func (s *cacheStore) enforceKeysCap() error <span class="cov7" title="30">{
         if len(s.data) &gt;= maxCacheKeys </span><span class="cov0" title="0">{
                 return fmt.Errorf("%w: too many keys", errCacheLimit)
         }</span>
-        <span class="cov6" title="13">return nil</span>
+        <span class="cov7" title="30">return nil</span>
 }
 
-func wallExpiry(ttlSec int64) *time.Time <span class="cov5" title="7">{
-        if ttlSec &lt;= 0 </span><span class="cov4" title="6">{
+func wallExpiry(ttlSec int64) *time.Time <span class="cov5" title="14">{
+        if ttlSec &lt;= 0 </span><span class="cov5" title="12">{
                 return nil
         }</span>
-        <span class="cov1" title="1">t := time.Now().Add(time.Duration(ttlSec) * time.Second)
+        <span class="cov2" title="2">t := time.Now().Add(time.Duration(ttlSec) * time.Second)
         return &amp;t</span>
 }
 
 // Set overwrites any prior value (scalar or list).
-func (s *cacheStore) Set(key, value []byte, ttlSec int64) error <span class="cov5" title="7">{
+func (s *cacheStore) Set(key, value []byte, ttlSec int64) error <span class="cov5" title="10">{
         now := time.Now()
         s.mu.Lock()
         defer s.mu.Unlock()
@@ -464,56 +501,59 @@ func (s *cacheStore) Set(key, value []byte, ttlSec int64) error <span class="cov
         if err := s.checkKeyLen(key); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov5" title="7">if err := s.checkScalarVal(value); err != nil </span><span class="cov0" title="0">{
+        <span class="cov5" title="10">if err := s.checkScalarVal(value); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
 
-        <span class="cov5" title="7">k := string(key)
+        <span class="cov5" title="10">k := string(key)
         if e := s.data[k]; e != nil &amp;&amp; e.expired(now) </span><span class="cov0" title="0">{
                 s.deleteEntryLocked(k)
                 e = nil
         }</span>
-        <span class="cov5" title="7">if _, ok := s.data[k]; !ok </span><span class="cov4" title="5">{
+        <span class="cov5" title="10">if _, ok := s.data[k]; !ok </span><span class="cov4" title="7">{
                 if err := s.enforceKeysCap(); err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
         }
 
-        <span class="cov5" title="7">exp := wallExpiry(ttlSec)
+        <span class="cov5" title="10">exp := wallExpiry(ttlSec)
         s.data[k] = &amp;cacheEntry{kind: entryScalar, scalar: append([]byte(nil), value...), expiry: exp}
         s.broadcastKey(k) // wake pops if type changed
         return nil</span>
 }
 
-// Get returns (scalar, nil, true, true) | (nil, listCopy, false, true) | (_, _, _, false) miss.
-func (s *cacheStore) Get(key []byte) (scalar []byte, list [][]byte, isList, ok bool) <span class="cov6" title="11">{
+// Get returns value data and kind. ok=false on miss or invalid key.
+func (s *cacheStore) Get(key []byte) (scalar []byte, list [][]byte, setMembers [][]byte, kind entryKind, ok bool) <span class="cov5" title="14">{
         now := time.Now()
         s.mu.Lock()
         defer s.mu.Unlock()
 
         if err := s.checkKeyLen(key); err != nil </span><span class="cov0" title="0">{
-                return nil, nil, false, false
+                return nil, nil, nil, entryScalar, false
         }</span>
-        <span class="cov6" title="11">k := string(key)
-        e := s.data[k]
-        if e == nil </span><span class="cov1" title="1">{
-                return nil, nil, false, false
+        <span class="cov5" title="14">k := string(key)
+        e, ok := s.entryLocked(k, now)
+        if !ok </span><span class="cov2" title="2">{
+                return nil, nil, nil, entryScalar, false
         }</span>
-        <span class="cov6" title="10">if e.expired(now) </span><span class="cov0" title="0">{
-                s.deleteEntryLocked(k)
-                return nil, nil, false, false
-        }</span>
-        <span class="cov6" title="10">if e.kind == entryScalar </span><span class="cov4" title="4">{
-                return append([]byte(nil), e.scalar...), nil, false, true
-        }</span>
-        <span class="cov4" title="6">out := make([][]byte, len(e.list))
-        for i, b := range e.list </span><span class="cov5" title="7">{
-                out[i] = append([]byte(nil), b...)
-        }</span>
-        <span class="cov4" title="6">return nil, out, true, true</span>
+        <span class="cov5" title="12">switch e.kind </span>{
+        case entryScalar:<span class="cov3" title="5">
+                return append([]byte(nil), e.scalar...), nil, nil, entryScalar, true</span>
+        case entryList:<span class="cov4" title="6">
+                out := make([][]byte, len(e.list))
+                for i, b := range e.list </span><span class="cov4" title="7">{
+                        out[i] = append([]byte(nil), b...)
+                }</span>
+                <span class="cov4" title="6">return nil, out, nil, entryList, true</span>
+        case entrySet:<span class="cov1" title="1">
+                out := setMembersSorted(e.members)
+                return nil, nil, out, entrySet, true</span>
+        default:<span class="cov0" title="0">
+                return nil, nil, nil, entryScalar, false</span>
+        }
 }
 
-func (s *cacheStore) Delete(key []byte) int <span class="cov4" title="4">{
+func (s *cacheStore) Delete(key []byte) int <span class="cov3" title="4">{
         now := time.Now()
         s.mu.Lock()
         defer s.mu.Unlock()
@@ -521,7 +561,7 @@ func (s *cacheStore) Delete(key []byte) int <span class="cov4" title="4">{
         if err := s.checkKeyLen(key); err != nil </span><span class="cov0" title="0">{
                 return 0
         }</span>
-        <span class="cov4" title="4">k := string(key)
+        <span class="cov3" title="4">k := string(key)
         e := s.data[k]
         if e == nil </span><span class="cov1" title="1">{
                 return 0
@@ -535,7 +575,7 @@ func (s *cacheStore) Delete(key []byte) int <span class="cov4" title="4">{
         return 1</span>
 }
 
-func (s *cacheStore) Append(key, value []byte) error <span class="cov6" title="11">{
+func (s *cacheStore) Append(key, value []byte) error <span class="cov5" title="15">{
         now := time.Now()
         s.mu.Lock()
         defer s.mu.Unlock()
@@ -543,24 +583,24 @@ func (s *cacheStore) Append(key, value []byte) error <span class="cov6" title="1
         if err := s.checkKeyLen(key); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov6" title="11">if err := s.checkElem(value); err != nil </span><span class="cov0" title="0">{
+        <span class="cov5" title="15">if err := s.checkElem(value); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov6" title="11">k := string(key)
+        <span class="cov5" title="15">k := string(key)
         e := s.data[k]
         if e != nil &amp;&amp; e.expired(now) </span><span class="cov0" title="0">{
                 s.deleteEntryLocked(k)
                 e = nil
         }</span>
 
-        <span class="cov6" title="11">if e == nil </span><span class="cov5" title="8">{
+        <span class="cov5" title="15">if e == nil </span><span class="cov5" title="11">{
                 if err := s.enforceKeysCap(); err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
-                <span class="cov5" title="8">if 1 &gt; maxCacheListLen </span><span class="cov0" title="0">{
+                <span class="cov5" title="11">if 1 &gt; maxCacheListLen </span><span class="cov0" title="0">{
                         return fmt.Errorf("%w: list length", errCacheLimit)
                 }</span>
-                <span class="cov5" title="8">s.data[k] = &amp;cacheEntry{
+                <span class="cov5" title="11">s.data[k] = &amp;cacheEntry{
                         kind:   entryList,
                         list:   [][]byte{append([]byte(nil), value...)},
                         expiry: nil,
@@ -570,8 +610,11 @@ func (s *cacheStore) Append(key, value []byte) error <span class="cov6" title="1
         }
 
         // clear TTL on append (per spec)
-        <span class="cov3" title="3">noTTL := (*time.Time)(nil)
-        if e.kind == entryScalar </span><span class="cov1" title="1">{
+        <span class="cov3" title="4">noTTL := (*time.Time)(nil)
+        if e.kind == entrySet </span><span class="cov1" title="1">{
+                return errWrongType
+        }</span>
+        <span class="cov3" title="3">if e.kind == entryScalar </span><span class="cov1" title="1">{
                 if 2 &gt; maxCacheListLen </span><span class="cov0" title="0">{
                         return fmt.Errorf("%w: list length", errCacheLimit)
                 }</span>
@@ -595,14 +638,14 @@ func (s *cacheStore) Append(key, value []byte) error <span class="cov6" title="1
 }
 
 // Pop returns (value, true) | (nil, false) for immediate nil (miss, scalar, timeout, cancelled).
-func (s *cacheStore) Pop(key []byte, deadline *time.Time) ([]byte, bool) <span class="cov6" title="13">{
+func (s *cacheStore) Pop(key []byte, deadline *time.Time) ([]byte, bool) <span class="cov5" title="15">{
         s.mu.Lock()
 
         if err := s.checkKeyLen(key); err != nil </span><span class="cov0" title="0">{
                 s.mu.Unlock()
                 return nil, false
         }</span>
-        <span class="cov6" title="13">k := string(key)
+        <span class="cov5" title="15">k := string(key)
 
         timedOut := false
         var timer *time.Timer
@@ -620,38 +663,42 @@ func (s *cacheStore) Pop(key []byte, deadline *time.Time) ([]byte, bool) <span c
                 }</span>)
         }
 
-        <span class="cov6" title="13">for </span><span class="cov7" title="17">{
-                now := time.Now()
-                e := s.data[k]
-                if e == nil || e.expired(now) </span><span class="cov2" title="2">{
-                        if e != nil </span><span class="cov0" title="0">{
-                                s.deleteEntryLocked(k)
-                        }</span>
-                        <span class="cov2" title="2">if timer != nil </span><span class="cov0" title="0">{
+        <span class="cov5" title="15">for </span><span class="cov6" title="20">{
+                if s.closing </span><span class="cov1" title="1">{
+                        if timer != nil </span><span class="cov0" title="0">{
                                 timer.Stop()
                         }</span>
-                        <span class="cov2" title="2">s.mu.Unlock()
+                        <span class="cov1" title="1">s.mu.Unlock()
                         return nil, false</span>
                 }
-                <span class="cov7" title="15">if e.kind == entryScalar </span><span class="cov2" title="2">{
+                <span class="cov6" title="19">now := time.Now()
+                e, exists := s.entryLocked(k, now)
+                if !exists </span><span class="cov2" title="2">{
                         if timer != nil </span><span class="cov0" title="0">{
                                 timer.Stop()
                         }</span>
                         <span class="cov2" title="2">s.mu.Unlock()
                         return nil, false</span>
                 }
-                <span class="cov6" title="13">if len(e.list) &gt; 0 </span><span class="cov5" title="8">{
+                <span class="cov6" title="17">if e.kind == entryScalar || e.kind == entrySet </span><span class="cov2" title="2">{
+                        if timer != nil </span><span class="cov0" title="0">{
+                                timer.Stop()
+                        }</span>
+                        <span class="cov2" title="2">s.mu.Unlock()
+                        return nil, false</span>
+                }
+                <span class="cov5" title="15">if len(e.list) &gt; 0 </span><span class="cov5" title="9">{
                         v := e.list[0]
                         e.list = e.list[1:]
                         out := append([]byte(nil), v...)
                         if timer != nil </span><span class="cov0" title="0">{
                                 timer.Stop()
                         }</span>
-                        <span class="cov5" title="8">s.mu.Unlock()
+                        <span class="cov5" title="9">s.mu.Unlock()
                         return out, true</span>
                 }
 
-                <span class="cov4" title="5">if timedOut </span><span class="cov1" title="1">{
+                <span class="cov4" title="6">if timedOut </span><span class="cov1" title="1">{
                         if timer != nil </span><span class="cov1" title="1">{
                                 timer.Stop()
                         }</span>
@@ -659,152 +706,463 @@ func (s *cacheStore) Pop(key []byte, deadline *time.Time) ([]byte, bool) <span c
                         return nil, false</span>
                 }
 
-                <span class="cov4" title="4">cond := s.condForKey(k)
+                <span class="cov3" title="5">cond := s.condForKey(k)
                 cond.Wait()</span>
         }
 }
 
+func setMembersSorted(m map[string][]byte) [][]byte <span class="cov3" title="3">{
+        if len(m) == 0 </span><span class="cov0" title="0">{
+                return nil
+        }</span>
+        <span class="cov3" title="3">keys := make([]string, 0, len(m))
+        for k := range m </span><span class="cov3" title="3">{
+                keys = append(keys, k)
+        }</span>
+        <span class="cov3" title="3">sortStrings(keys)
+        out := make([][]byte, len(keys))
+        for i, k := range keys </span><span class="cov3" title="3">{
+                out[i] = append([]byte(nil), m[k]...)
+        }</span>
+        <span class="cov3" title="3">return out</span>
+}
+
+func sortStrings(ss []string) <span class="cov3" title="4">{
+        sort.Strings(ss)
+}</span>
+
+// SAdd returns 1 if member was added, 0 if already present.
+func (s *cacheStore) SAdd(key, member []byte) (int, error) <span class="cov5" title="11">{
+        now := time.Now()
+        s.mu.Lock()
+        defer s.mu.Unlock()
+
+        if err := s.checkKeyLen(key); err != nil </span><span class="cov0" title="0">{
+                return 0, err
+        }</span>
+        <span class="cov5" title="11">if err := s.checkElem(member); err != nil </span><span class="cov0" title="0">{
+                return 0, err
+        }</span>
+        <span class="cov5" title="11">k := string(key)
+        mk := string(member)
+        e := s.data[k]
+        if e != nil &amp;&amp; e.expired(now) </span><span class="cov0" title="0">{
+                s.deleteEntryLocked(k)
+                e = nil
+        }</span>
+        <span class="cov5" title="11">if e != nil &amp;&amp; e.kind != entrySet </span><span class="cov2" title="2">{
+                return 0, errWrongType
+        }</span>
+        <span class="cov5" title="9">if e == nil </span><span class="cov4" title="8">{
+                if err := s.enforceKeysCap(); err != nil </span><span class="cov0" title="0">{
+                        return 0, err
+                }</span>
+                <span class="cov4" title="8">s.data[k] = &amp;cacheEntry{
+                        kind:    entrySet,
+                        members: map[string][]byte{mk: append([]byte(nil), member...)},
+                        expiry:  nil,
+                }
+                return 1, nil</span>
+        }
+        <span class="cov1" title="1">if _, ok := e.members[mk]; ok </span><span class="cov1" title="1">{
+                return 0, nil
+        }</span>
+        <span class="cov0" title="0">if len(e.members) &gt;= maxCacheListLen </span><span class="cov0" title="0">{
+                return 0, fmt.Errorf("%w: set size", errCacheLimit)
+        }</span>
+        <span class="cov0" title="0">e.members[mk] = append([]byte(nil), member...)
+        return 1, nil</span>
+}
+
+// SRem returns 1 if member was removed, 0 if absent.
+func (s *cacheStore) SRem(key, member []byte) (int, error) <span class="cov3" title="3">{
+        now := time.Now()
+        s.mu.Lock()
+        defer s.mu.Unlock()
+
+        if err := s.checkKeyLen(key); err != nil </span><span class="cov0" title="0">{
+                return 0, err
+        }</span>
+        <span class="cov3" title="3">k := string(key)
+        e := s.data[k]
+        if e == nil || e.expired(now) </span><span class="cov1" title="1">{
+                if e != nil </span><span class="cov0" title="0">{
+                        s.deleteEntryLocked(k)
+                }</span>
+                <span class="cov1" title="1">return 0, nil</span>
+        }
+        <span class="cov2" title="2">if e.kind != entrySet </span><span class="cov0" title="0">{
+                return 0, errWrongType
+        }</span>
+        <span class="cov2" title="2">mk := string(member)
+        if _, ok := e.members[mk]; !ok </span><span class="cov0" title="0">{
+                return 0, nil
+        }</span>
+        <span class="cov2" title="2">delete(e.members, mk)
+        if len(e.members) == 0 </span><span class="cov2" title="2">{
+                s.deleteEntryLocked(k)
+        }</span>
+        <span class="cov2" title="2">return 1, nil</span>
+}
+
+// SMembers returns sorted member copies; empty slice if key missing (Redis-aligned).
+func (s *cacheStore) SMembers(key []byte) ([][]byte, error) <span class="cov3" title="4">{
+        now := time.Now()
+        s.mu.Lock()
+        defer s.mu.Unlock()
+
+        if err := s.checkKeyLen(key); err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov3" title="4">k := string(key)
+        e, ok := s.entryLocked(k, now)
+        if !ok </span><span class="cov2" title="2">{
+                return [][]byte{}, nil
+        }</span>
+        <span class="cov2" title="2">if e.kind != entrySet </span><span class="cov0" title="0">{
+                return nil, errWrongType
+        }</span>
+        <span class="cov2" title="2">return setMembersSorted(e.members), nil</span>
+}
+
+// SetNX returns 1 if key was set, 0 if key already exists (any non-expired kind).
+func (s *cacheStore) SetNX(key, value []byte, ttlSec int64) (int, error) <span class="cov6" title="24">{
+        now := time.Now()
+        s.mu.Lock()
+        defer s.mu.Unlock()
+
+        if err := s.checkKeyLen(key); err != nil </span><span class="cov0" title="0">{
+                return 0, err
+        }</span>
+        <span class="cov6" title="24">if err := s.checkScalarVal(value); err != nil </span><span class="cov0" title="0">{
+                return 0, err
+        }</span>
+        <span class="cov6" title="24">k := string(key)
+        if e, ok := s.entryLocked(k, now); ok &amp;&amp; e != nil </span><span class="cov6" title="20">{
+                return 0, nil
+        }</span>
+        <span class="cov3" title="4">if err := s.enforceKeysCap(); err != nil </span><span class="cov0" title="0">{
+                return 0, err
+        }</span>
+        <span class="cov3" title="4">exp := wallExpiry(ttlSec)
+        s.data[k] = &amp;cacheEntry{kind: entryScalar, scalar: append([]byte(nil), value...), expiry: exp}
+        s.broadcastKey(k)
+        return 1, nil</span>
+}
+
+// Keys returns up to limit key names matching prefix (sorted). Prefix must be non-empty.
+func (s *cacheStore) Keys(prefix []byte, limit int) ([][]byte, error) <span class="cov2" title="2">{
+        if len(prefix) == 0 </span><span class="cov1" title="1">{
+                return nil, fmt.Errorf("%w: keys prefix required", errCacheLimit)
+        }</span>
+        <span class="cov1" title="1">if limit &lt;= 0 </span><span class="cov0" title="0">{
+                limit = defaultCSKEYSLimit
+        }</span>
+        <span class="cov1" title="1">if limit &gt; maxCSKEYSLimit </span><span class="cov0" title="0">{
+                limit = maxCSKEYSLimit
+        }</span>
+        <span class="cov1" title="1">pfx := string(prefix)
+        now := time.Now()
+        s.mu.Lock()
+        defer s.mu.Unlock()
+
+        var matched []string
+        for k, e := range s.data </span><span class="cov3" title="4">{
+                if e.expired(now) </span><span class="cov0" title="0">{
+                        s.deleteEntryLocked(k)
+                        continue</span>
+                }
+                <span class="cov3" title="4">if !strings.HasPrefix(k, pfx) </span><span class="cov1" title="1">{
+                        continue</span>
+                }
+                <span class="cov3" title="3">matched = append(matched, k)</span>
+        }
+        <span class="cov1" title="1">sortStrings(matched)
+        if len(matched) &gt; limit </span><span class="cov0" title="0">{
+                matched = matched[:limit]
+        }</span>
+        <span class="cov1" title="1">out := make([][]byte, len(matched))
+        for i, k := range matched </span><span class="cov3" title="3">{
+                out[i] = []byte(k)
+        }</span>
+        <span class="cov1" title="1">return out, nil</span>
+}
+
+// --- pub/sub (blocking one-shot receive) ---
+
+type pubSubWaiter struct {
+        msg       []byte
+        ready     bool
+        cancelled bool
+}
+
+type pubSubChannel struct {
+        waiters []*pubSubWaiter
+        cond    *sync.Cond
+}
+
+type pubSub struct {
+        mu       sync.Mutex
+        channels map[string]*pubSubChannel
+        closing  bool
+}
+
+func newPubSub() *pubSub <span class="cov6" title="21">{
+        ps := &amp;pubSub{channels: make(map[string]*pubSubChannel)}
+        return ps
+}</span>
+
+func (ps *pubSub) channelLocked(name string) *pubSubChannel <span class="cov3" title="4">{
+        ch, ok := ps.channels[name]
+        if !ok </span><span class="cov3" title="3">{
+                ch = &amp;pubSubChannel{cond: sync.NewCond(&amp;ps.mu)}
+                ps.channels[name] = ch
+        }</span>
+        <span class="cov3" title="4">return ch</span>
+}
+
+func (ps *pubSub) removeWaiter(ch *pubSubChannel, w *pubSubWaiter) <span class="cov3" title="4">{
+        for i, x := range ch.waiters </span><span class="cov3" title="5">{
+                if x == w </span><span class="cov3" title="4">{
+                        ch.waiters = append(ch.waiters[:i], ch.waiters[i+1:]...)
+                        return
+                }</span>
+        }
+}
+
+func (ps *pubSub) Subscribe(channel []byte, deadline time.Time) ([]byte, bool) <span class="cov3" title="4">{
+        if err := checkPubSubName(channel); err != nil </span><span class="cov0" title="0">{
+                return nil, false
+        }</span>
+        <span class="cov3" title="4">name := string(channel)
+        ps.mu.Lock()
+        if ps.closing </span><span class="cov0" title="0">{
+                ps.mu.Unlock()
+                return nil, false
+        }</span>
+        <span class="cov3" title="4">ch := ps.channelLocked(name)
+        w := &amp;pubSubWaiter{}
+        ch.waiters = append(ch.waiters, w)
+
+        timedOut := false
+        timer := time.AfterFunc(time.Until(deadline), func() </span><span class="cov0" title="0">{
+                ps.mu.Lock()
+                timedOut = true
+                ch.cond.Broadcast()
+                ps.mu.Unlock()
+        }</span>)
+
+        <span class="cov3" title="4">for !w.ready &amp;&amp; !w.cancelled &amp;&amp; !ps.closing &amp;&amp; !timedOut </span><span class="cov3" title="4">{
+                ch.cond.Wait()
+        }</span>
+        <span class="cov3" title="4">timer.Stop()
+
+        var out []byte
+        if w.ready </span><span class="cov3" title="3">{
+                out = append([]byte(nil), w.msg...)
+        }</span>
+        <span class="cov3" title="4">ps.removeWaiter(ch, w)
+        if len(ch.waiters) == 0 </span><span class="cov3" title="3">{
+                delete(ps.channels, name)
+        }</span>
+        <span class="cov3" title="4">ps.mu.Unlock()
+        if w.ready </span><span class="cov3" title="3">{
+                return out, true
+        }</span>
+        <span class="cov1" title="1">return nil, false</span>
+}
+
+func (ps *pubSub) Publish(channel, message []byte) (int, error) <span class="cov2" title="2">{
+        if err := checkPubSubName(channel); err != nil </span><span class="cov0" title="0">{
+                return 0, err
+        }</span>
+        <span class="cov2" title="2">if len(message) &gt; maxCacheScalarLen </span><span class="cov0" title="0">{
+                return 0, fmt.Errorf("%w: message size", errCacheLimit)
+        }</span>
+        <span class="cov2" title="2">name := string(channel)
+        ps.mu.Lock()
+        defer ps.mu.Unlock()
+        if ps.closing </span><span class="cov0" title="0">{
+                return 0, nil
+        }</span>
+        <span class="cov2" title="2">ch, ok := ps.channels[name]
+        if !ok || len(ch.waiters) == 0 </span><span class="cov0" title="0">{
+                return 0, nil
+        }</span>
+        <span class="cov2" title="2">n := 0
+        for _, w := range ch.waiters </span><span class="cov3" title="3">{
+                if w.ready </span><span class="cov0" title="0">{
+                        continue</span>
+                }
+                <span class="cov3" title="3">w.msg = append([]byte(nil), message...)
+                w.ready = true
+                n++</span>
+        }
+        <span class="cov2" title="2">ch.cond.Broadcast()
+        return n, nil</span>
+}
+
+func (ps *pubSub) Shutdown() <span class="cov6" title="20">{
+        ps.mu.Lock()
+        ps.closing = true
+        for _, ch := range ps.channels </span><span class="cov1" title="1">{
+                for _, w := range ch.waiters </span><span class="cov1" title="1">{
+                        w.cancelled = true
+                }</span>
+                <span class="cov1" title="1">ch.cond.Broadcast()</span>
+        }
+        <span class="cov6" title="20">ps.mu.Unlock()</span>
+}
+
+func checkPubSubName(channel []byte) error <span class="cov4" title="6">{
+        if len(channel) == 0 || len(channel) &gt; maxCacheKeyLen </span><span class="cov0" title="0">{
+                return fmt.Errorf("%w: channel size", errCacheLimit)
+        }</span>
+        <span class="cov4" title="6">return nil</span>
+}
+
 // --- RESP ---
 
-func respWriteSimpleString(w *bufio.Writer, s string) error <span class="cov4" title="6">{
+func respWriteSimpleString(w *bufio.Writer, s string) error <span class="cov5" title="9">{
         if _, err := fmt.Fprintf(w, "+%s\r\n", s); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov4" title="6">return w.Flush()</span>
+        <span class="cov5" title="9">return w.Flush()</span>
 }
 
-func respWriteError(w *bufio.Writer, msg string) error <span class="cov0" title="0">{
+func respWriteError(w *bufio.Writer, msg string) error <span class="cov2" title="2">{
         if _, err := fmt.Fprintf(w, "-ERR %s\r\n", sanitizeErrMsg(msg)); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov0" title="0">return w.Flush()</span>
+        <span class="cov2" title="2">return w.Flush()</span>
 }
 
-func respWriteInt(w *bufio.Writer, n int64) error <span class="cov1" title="1">{
+func respWriteInt(w *bufio.Writer, n int64) error <span class="cov4" title="8">{
         if _, err := fmt.Fprintf(w, ":%d\r\n", n); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov1" title="1">return w.Flush()</span>
+        <span class="cov4" title="8">return w.Flush()</span>
 }
 
-func respWriteBulk(w *bufio.Writer, b []byte) error <span class="cov4" title="6">{
+func respWriteBulk(w *bufio.Writer, b []byte) error <span class="cov5" title="9">{
         if b == nil </span><span class="cov2" title="2">{
                 if _, err := io.WriteString(w, "$-1\r\n"); err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
                 <span class="cov2" title="2">return w.Flush()</span>
         }
-        <span class="cov4" title="4">if _, err := fmt.Fprintf(w, "$%d\r\n", len(b)); err != nil </span><span class="cov0" title="0">{
+        <span class="cov4" title="7">if _, err := fmt.Fprintf(w, "$%d\r\n", len(b)); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov4" title="4">if _, err := w.Write(b); err != nil </span><span class="cov0" title="0">{
+        <span class="cov4" title="7">if _, err := w.Write(b); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov4" title="4">if _, err := io.WriteString(w, "\r\n"); err != nil </span><span class="cov0" title="0">{
+        <span class="cov4" title="7">if _, err := io.WriteString(w, "\r\n"); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov4" title="4">return w.Flush()</span>
+        <span class="cov4" title="7">return w.Flush()</span>
 }
 
 func respWriteBulkString(w *bufio.Writer, s string) error <span class="cov0" title="0">{
         return respWriteBulk(w, []byte(s))
 }</span>
 
-func respWriteArrayHeader(w *bufio.Writer, n int) error <span class="cov3" title="3">{
+func respWriteArrayHeader(w *bufio.Writer, n int) error <span class="cov4" title="6">{
         if _, err := fmt.Fprintf(w, "*%d\r\n", n); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov3" title="3">return nil</span>
+        <span class="cov4" title="6">return nil</span>
 }
 
 // respWriteArrayOfBulks writes *n followed by n bulk strings (no trailing flush until end).
-func respWriteArrayOfBulks(w *bufio.Writer, elems [][]byte) error <span class="cov2" title="2">{
+func respWriteArrayOfBulks(w *bufio.Writer, elems [][]byte) error <span class="cov3" title="4">{
         if err := respWriteArrayHeader(w, len(elems)); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov2" title="2">for _, b := range elems </span><span class="cov3" title="3">{
+        <span class="cov3" title="4">for _, b := range elems </span><span class="cov4" title="7">{
                 if _, err := fmt.Fprintf(w, "$%d\r\n", len(b)); err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
-                <span class="cov3" title="3">if _, err := w.Write(b); err != nil </span><span class="cov0" title="0">{
+                <span class="cov4" title="7">if _, err := w.Write(b); err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
-                <span class="cov3" title="3">if _, err := io.WriteString(w, "\r\n"); err != nil </span><span class="cov0" title="0">{
+                <span class="cov4" title="7">if _, err := io.WriteString(w, "\r\n"); err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
         }
-        <span class="cov2" title="2">return w.Flush()</span>
+        <span class="cov3" title="4">return w.Flush()</span>
 }
 
-func respReadLine(r *bufio.Reader) ([]byte, error) <span class="cov10" title="57">{
+func respReadLine(r *bufio.Reader) ([]byte, error) <span class="cov10" title="136">{
         line, err := r.ReadBytes('\n')
-        if err != nil </span><span class="cov4" title="4">{
+        if err != nil </span><span class="cov5" title="14">{
                 return nil, err
         }</span>
-        <span class="cov9" title="53">if len(line) &lt; 2 || line[len(line)-2] != '\r' </span><span class="cov0" title="0">{
+        <span class="cov9" title="122">if len(line) &lt; 2 || line[len(line)-2] != '\r' </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("invalid line ending")
         }</span>
-        <span class="cov9" title="53">if len(line)-2 &gt; maxRESPProtoLineBytes </span><span class="cov0" title="0">{
+        <span class="cov9" title="122">if len(line)-2 &gt; maxRESPProtoLineBytes </span><span class="cov0" title="0">{
                 return nil, errCacheLimit
         }</span>
-        <span class="cov9" title="53">return line[:len(line)-2], nil</span>
+        <span class="cov9" title="122">return line[:len(line)-2], nil</span>
 }
 
-func respReadBulk(r *bufio.Reader) ([]byte, error) <span class="cov9" title="37">{
+func respReadBulk(r *bufio.Reader) ([]byte, error) <span class="cov9" title="88">{
         line, err := respReadLine(r)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov9" title="37">if len(line) &lt; 1 || line[0] != '$' </span><span class="cov0" title="0">{
+        <span class="cov9" title="88">if len(line) &lt; 1 || line[0] != '$' </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("expected bulk")
         }</span>
-        <span class="cov9" title="37">n, err := strconv.Atoi(string(line[1:]))
+        <span class="cov9" title="88">n, err := strconv.Atoi(string(line[1:]))
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov9" title="37">if n == -1 </span><span class="cov0" title="0">{
+        <span class="cov9" title="88">if n == -1 </span><span class="cov0" title="0">{
                 return nil, nil // null bulk in request? treat as empty
         }</span>
-        <span class="cov9" title="37">if n &lt; 0 || n &gt; maxCacheScalarLen </span><span class="cov0" title="0">{
+        <span class="cov9" title="88">if n &lt; 0 || n &gt; maxCacheScalarLen </span><span class="cov0" title="0">{
                 return nil, errCacheLimit
         }</span>
-        <span class="cov9" title="37">buf := make([]byte, n+2)
+        <span class="cov9" title="88">buf := make([]byte, n+2)
         if _, err := io.ReadFull(r, buf); err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov9" title="37">if buf[n] != '\r' || buf[n+1] != '\n' </span><span class="cov0" title="0">{
+        <span class="cov9" title="88">if buf[n] != '\r' || buf[n+1] != '\n' </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("bulk trailer")
         }</span>
-        <span class="cov9" title="37">return buf[:n], nil</span>
+        <span class="cov9" title="88">return buf[:n], nil</span>
 }
 
-func respReadArray(r *bufio.Reader) ([][]byte, error) <span class="cov7" title="20">{
+func respReadArray(r *bufio.Reader) ([][]byte, error) <span class="cov8" title="48">{
         line, err := respReadLine(r)
-        if err != nil </span><span class="cov4" title="4">{
+        if err != nil </span><span class="cov5" title="14">{
                 return nil, err
         }</span>
-        <span class="cov7" title="16">if len(line) &lt; 1 || line[0] != '*' </span><span class="cov0" title="0">{
+        <span class="cov7" title="34">if len(line) &lt; 1 || line[0] != '*' </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("expected array")
         }</span>
-        <span class="cov7" title="16">n, err := strconv.Atoi(string(line[1:]))
+        <span class="cov7" title="34">n, err := strconv.Atoi(string(line[1:]))
         if err != nil || n &lt; 1 || n &gt; 32 </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("bad array len")
         }</span>
-        <span class="cov7" title="16">out := make([][]byte, n)
-        for i := 0; i &lt; n; i++ </span><span class="cov9" title="37">{
+        <span class="cov7" title="34">out := make([][]byte, n)
+        for i := 0; i &lt; n; i++ </span><span class="cov9" title="88">{
                 b, err := respReadBulk(r)
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
-                <span class="cov9" title="37">out[i] = b</span>
+                <span class="cov9" title="88">out[i] = b</span>
         }
-        <span class="cov7" title="16">return out, nil</span>
+        <span class="cov7" title="34">return out, nil</span>
 }
 
 // --- IPC server (Unix socket on unix-like OS; loopback TCP on Windows) ---
 
 type cacheServer struct {
         store   *cacheStore
+        pubsub  *pubSub
         ln      net.Listener
         done    chan struct{}
         closeMu sync.Mutex
@@ -814,11 +1172,11 @@ type cacheServer struct {
         sockDir string // non-empty when using a Unix socket — removed on Close
 }
 
-func startCacheServer() (*cacheServer, error) <span class="cov6" title="13">{
+func startCacheServer() (*cacheServer, error) <span class="cov6" title="21">{
         if runtime.GOOS == "windows" </span><span class="cov0" title="0">{
                 return startCacheServerTCPOnly()
         }</span>
-        <span class="cov6" title="13">return startCacheServerUnixSocket()</span>
+        <span class="cov6" title="21">return startCacheServerUnixSocket()</span>
 }
 
 func startCacheServerTCPOnly() (*cacheServer, error) <span class="cov0" title="0">{
@@ -827,40 +1185,42 @@ func startCacheServerTCPOnly() (*cacheServer, error) <span class="cov0" title="0
                 return nil, err
         }</span>
         <span class="cov0" title="0">s := &amp;cacheServer{
-                store: newCacheStore(),
-                ln:    ln,
-                done:  make(chan struct{}),
-                addr:  ln.Addr().String(),
+                store:  newCacheStore(),
+                pubsub: newPubSub(),
+                ln:     ln,
+                done:   make(chan struct{}),
+                addr:   ln.Addr().String(),
         }
         go s.acceptLoop()
         return s, nil</span>
 }
 
-func startCacheServerUnixSocket() (*cacheServer, error) <span class="cov6" title="13">{
+func startCacheServerUnixSocket() (*cacheServer, error) <span class="cov6" title="21">{
         dir, err := os.MkdirTemp("", "cs-*")
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov6" title="13">if chErr := os.Chmod(dir, 0o700); chErr != nil </span><span class="cov0" title="0">{
+        <span class="cov6" title="21">if chErr := os.Chmod(dir, 0o700); chErr != nil </span><span class="cov0" title="0">{
                 os.RemoveAll(dir)
                 return nil, chErr
         }</span>
-        <span class="cov6" title="13">path := filepath.Join(dir, "cache.sock")
+        <span class="cov6" title="21">path := filepath.Join(dir, "cache.sock")
         _ = os.Remove(path)
         ln, err := net.Listen("unix", path)
         if err != nil </span><span class="cov0" title="0">{
                 os.RemoveAll(dir)
                 return nil, err
         }</span>
-        <span class="cov6" title="13">absPath, err := filepath.Abs(path)
+        <span class="cov6" title="21">absPath, err := filepath.Abs(path)
         if err != nil </span><span class="cov0" title="0">{
                 ln.Close()
                 os.RemoveAll(dir)
                 return nil, err
         }</span>
-        <span class="cov6" title="13">envAddr := cacheAddrUnixScheme + filepath.ToSlash(absPath)
+        <span class="cov6" title="21">envAddr := cacheAddrUnixScheme + filepath.ToSlash(absPath)
         s := &amp;cacheServer{
                 store:   newCacheStore(),
+                pubsub:  newPubSub(),
                 ln:      ln,
                 done:    make(chan struct{}),
                 addr:    envAddr,
@@ -870,71 +1230,77 @@ func startCacheServerUnixSocket() (*cacheServer, error) <span class="cov6" title
         return s, nil</span>
 }
 
-func (s *cacheServer) Addr() string <span class="cov6" title="13">{ return s.addr }</span>
+func (s *cacheServer) Addr() string <span class="cov6" title="23">{ return s.addr }</span>
 
-func (s *cacheServer) Close() error <span class="cov6" title="12">{
+func (s *cacheServer) Close() error <span class="cov6" title="20">{
         s.closeMu.Lock()
         if s.closed </span><span class="cov0" title="0">{
                 s.closeMu.Unlock()
                 return nil
         }</span>
-        <span class="cov6" title="12">s.closed = true
+        <span class="cov6" title="20">s.closed = true
         s.closeMu.Unlock()
+        s.store.Shutdown()
+        s.pubsub.Shutdown()
         err := s.ln.Close()
         &lt;-s.done
-        if s.sockDir != "" </span><span class="cov6" title="12">{
+        if s.sockDir != "" </span><span class="cov6" title="20">{
                 _ = os.RemoveAll(s.sockDir)
         }</span>
-        <span class="cov6" title="12">return err</span>
+        <span class="cov6" title="20">return err</span>
 }
 
-func (s *cacheServer) acceptLoop() <span class="cov6" title="13">{
+func (s *cacheServer) acceptLoop() <span class="cov6" title="21">{
         defer close(s.done)
-        for </span><span class="cov7" title="18">{
+        for </span><span class="cov7" title="36">{
                 conn, err := s.ln.Accept()
-                if err != nil </span><span class="cov6" title="12">{
+                if err != nil </span><span class="cov6" title="20">{
                         return
                 }</span>
-                <span class="cov4" title="5">if tcp, ok := conn.(*net.TCPConn); ok </span><span class="cov0" title="0">{
+                <span class="cov5" title="15">if tcp, ok := conn.(*net.TCPConn); ok </span><span class="cov0" title="0">{
                         _ = tcp.SetNoDelay(true)
                 }</span>
-                <span class="cov4" title="5">go s.handleConn(conn)</span>
+                <span class="cov5" title="15">go s.handleConn(conn)</span>
         }
 }
 
-func (s *cacheServer) handleConn(conn net.Conn) <span class="cov4" title="5">{
+func (s *cacheServer) handleConn(conn net.Conn) <span class="cov5" title="15">{
         defer conn.Close()
         r := bufio.NewReader(conn)
         w := bufio.NewWriter(conn)
-        for </span><span class="cov7" title="20">{
+        for </span><span class="cov8" title="48">{
                 parts, err := respReadArray(r)
-                if err != nil </span><span class="cov4" title="4">{
-                        if errors.Is(err, io.EOF) </span><span class="cov4" title="4">{
+                if err != nil </span><span class="cov5" title="14">{
+                        if errors.Is(err, io.EOF) </span><span class="cov5" title="14">{
                                 return
                         }</span>
                         <span class="cov0" title="0">_ = respWriteError(w, err.Error())
                         return</span>
                 }
-                <span class="cov7" title="16">if len(parts) == 0 </span><span class="cov0" title="0">{
+                <span class="cov7" title="34">if len(parts) == 0 </span><span class="cov0" title="0">{
                         _ = respWriteError(w, "empty command")
                         return
                 }</span>
-                <span class="cov7" title="16">cmd := strings.ToUpper(string(parts[0]))
+                <span class="cov7" title="34">cmd := strings.ToUpper(string(parts[0]))
                 switch cmd </span>{
                 case "CSQUIT":<span class="cov1" title="1">
                         _ = respWriteSimpleString(w, "OK")
                         return</span>
-                case "CSGET":<span class="cov4" title="5">
+                case "CSGET":<span class="cov4" title="6">
                         if len(parts) != 2 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSGET")
                                 return
                         }</span>
-                        <span class="cov4" title="5">scalar, list, isList, ok := s.store.Get(parts[1])
+                        <span class="cov4" title="6">scalar, list, _, kind, ok := s.store.Get(parts[1])
                         if !ok </span><span class="cov1" title="1">{
                                 _ = respWriteBulk(w, nil) // $-1
                                 continue</span>
                         }
-                        <span class="cov4" title="4">if !isList </span><span class="cov1" title="1">{
+                        <span class="cov3" title="5">if kind == entrySet </span><span class="cov1" title="1">{
+                                _ = respWriteError(w, errWrongType.Error())
+                                continue</span>
+                        }
+                        <span class="cov3" title="4">if kind == entryScalar </span><span class="cov1" title="1">{
                                 _ = respWriteBulk(w, scalar)
                                 continue</span>
                         }
@@ -953,12 +1319,12 @@ func (s *cacheServer) handleConn(conn net.Conn) <span class="cov4" title="5">{
                         }</span>
                         <span class="cov1" title="1">n := s.store.Delete(parts[1])
                         _ = respWriteInt(w, int64(n))</span>
-                case "CSSET":<span class="cov1" title="1">
+                case "CSSET":<span class="cov3" title="3">
                         if len(parts) != 3 &amp;&amp; len(parts) != 4 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSSET")
                                 return
                         }</span>
-                        <span class="cov1" title="1">var ttl int64
+                        <span class="cov3" title="3">var ttl int64
                         if len(parts) == 4 &amp;&amp; len(parts[3]) &gt; 0 </span><span class="cov0" title="0">{
                                 t, err := strconv.ParseInt(string(parts[3]), 10, 64)
                                 if err != nil || t &lt; 0 </span><span class="cov0" title="0">{
@@ -967,27 +1333,31 @@ func (s *cacheServer) handleConn(conn net.Conn) <span class="cov4" title="5">{
                                 }</span>
                                 <span class="cov0" title="0">ttl = t</span>
                         }
-                        <span class="cov1" title="1">if err := s.store.Set(parts[1], parts[2], ttl); err != nil </span><span class="cov0" title="0">{
+                        <span class="cov3" title="3">if err := s.store.Set(parts[1], parts[2], ttl); err != nil </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, err.Error())
                                 continue</span>
                         }
-                        <span class="cov1" title="1">_ = respWriteSimpleString(w, "OK")</span>
-                case "CSAPPEND":<span class="cov4" title="4">
+                        <span class="cov3" title="3">_ = respWriteSimpleString(w, "OK")</span>
+                case "CSAPPEND":<span class="cov3" title="5">
                         if len(parts) != 3 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSAPPEND")
                                 return
                         }</span>
-                        <span class="cov4" title="4">if err := s.store.Append(parts[1], parts[2]); err != nil </span><span class="cov0" title="0">{
-                                _ = respWriteError(w, err.Error())
-                                continue</span>
+                        <span class="cov3" title="5">if err := s.store.Append(parts[1], parts[2]); err != nil </span><span class="cov0" title="0">{
+                                if errors.Is(err, errWrongType) </span><span class="cov0" title="0">{
+                                        _ = respWriteError(w, errWrongType.Error())
+                                }</span> else<span class="cov0" title="0"> {
+                                        _ = respWriteError(w, err.Error())
+                                }</span>
+                                <span class="cov0" title="0">continue</span>
                         }
-                        <span class="cov4" title="4">_ = respWriteSimpleString(w, "OK")</span>
-                case "CSPOP":<span class="cov4" title="4">
+                        <span class="cov3" title="5">_ = respWriteSimpleString(w, "OK")</span>
+                case "CSPOP":<span class="cov3" title="4">
                         if len(parts) != 2 &amp;&amp; len(parts) != 3 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSPOP")
                                 return
                         }</span>
-                        <span class="cov4" title="4">var dl *time.Time
+                        <span class="cov3" title="4">var dl *time.Time
                         if len(parts) == 3 &amp;&amp; len(parts[2]) &gt; 0 </span><span class="cov1" title="1">{
                                 sec, err := strconv.ParseFloat(string(parts[2]), 64)
                                 if err != nil || sec &lt; 0 </span><span class="cov0" title="0">{
@@ -997,8 +1367,139 @@ func (s *cacheServer) handleConn(conn net.Conn) <span class="cov4" title="5">{
                                 <span class="cov1" title="1">t := time.Now().Add(time.Duration(sec * float64(time.Second)))
                                 dl = &amp;t</span>
                         }
-                        <span class="cov4" title="4">v, ok := s.store.Pop(parts[1], dl)
+                        <span class="cov3" title="4">v, ok := s.store.Pop(parts[1], dl)
                         if !ok </span><span class="cov1" title="1">{
+                                _ = respWriteBulk(w, nil)
+                                continue</span>
+                        }
+                        <span class="cov3" title="3">_ = respWriteBulk(w, v)</span>
+                case "CSSADD":<span class="cov3" title="3">
+                        if len(parts) != 3 </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, "wrong number of arguments for CSSADD")
+                                return
+                        }</span>
+                        <span class="cov3" title="3">n, err := s.store.SAdd(parts[1], parts[2])
+                        if err != nil </span><span class="cov0" title="0">{
+                                if errors.Is(err, errWrongType) </span><span class="cov0" title="0">{
+                                        _ = respWriteError(w, errWrongType.Error())
+                                }</span> else<span class="cov0" title="0"> {
+                                        _ = respWriteError(w, err.Error())
+                                }</span>
+                                <span class="cov0" title="0">continue</span>
+                        }
+                        <span class="cov3" title="3">_ = respWriteInt(w, int64(n))</span>
+                case "CSSREM":<span class="cov0" title="0">
+                        if len(parts) != 3 </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, "wrong number of arguments for CSSREM")
+                                return
+                        }</span>
+                        <span class="cov0" title="0">n, err := s.store.SRem(parts[1], parts[2])
+                        if err != nil </span><span class="cov0" title="0">{
+                                if errors.Is(err, errWrongType) </span><span class="cov0" title="0">{
+                                        _ = respWriteError(w, errWrongType.Error())
+                                }</span> else<span class="cov0" title="0"> {
+                                        _ = respWriteError(w, err.Error())
+                                }</span>
+                                <span class="cov0" title="0">continue</span>
+                        }
+                        <span class="cov0" title="0">_ = respWriteInt(w, int64(n))</span>
+                case "CSSMEMBERS":<span class="cov2" title="2">
+                        if len(parts) != 2 </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, "wrong number of arguments for CSSMEMBERS")
+                                return
+                        }</span>
+                        <span class="cov2" title="2">members, err := s.store.SMembers(parts[1])
+                        if err != nil </span><span class="cov0" title="0">{
+                                if errors.Is(err, errWrongType) </span><span class="cov0" title="0">{
+                                        _ = respWriteError(w, errWrongType.Error())
+                                }</span> else<span class="cov0" title="0"> {
+                                        _ = respWriteError(w, err.Error())
+                                }</span>
+                                <span class="cov0" title="0">continue</span>
+                        }
+                        <span class="cov2" title="2">if len(members) == 0 </span><span class="cov1" title="1">{
+                                if err := respWriteArrayHeader(w, 0); err != nil </span><span class="cov0" title="0">{
+                                        return
+                                }</span>
+                                <span class="cov1" title="1">_ = w.Flush()
+                                continue</span>
+                        }
+                        <span class="cov1" title="1">_ = respWriteArrayOfBulks(w, members)</span>
+                case "CSSETNX":<span class="cov2" title="2">
+                        if len(parts) != 3 &amp;&amp; len(parts) != 4 </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, "wrong number of arguments for CSSETNX")
+                                return
+                        }</span>
+                        <span class="cov2" title="2">var ttl int64
+                        if len(parts) == 4 &amp;&amp; len(parts[3]) &gt; 0 </span><span class="cov0" title="0">{
+                                t, err := strconv.ParseInt(string(parts[3]), 10, 64)
+                                if err != nil || t &lt; 0 </span><span class="cov0" title="0">{
+                                        _ = respWriteError(w, "invalid TTL")
+                                        return
+                                }</span>
+                                <span class="cov0" title="0">ttl = t</span>
+                        }
+                        <span class="cov2" title="2">n, err := s.store.SetNX(parts[1], parts[2], ttl)
+                        if err != nil </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, err.Error())
+                                continue</span>
+                        }
+                        <span class="cov2" title="2">_ = respWriteInt(w, int64(n))</span>
+                case "CSKEYS":<span class="cov2" title="2">
+                        if len(parts) != 1 &amp;&amp; len(parts) != 2 &amp;&amp; len(parts) != 3 </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, "wrong number of arguments for CSKEYS")
+                                return
+                        }</span>
+                        <span class="cov2" title="2">prefix := []byte{}
+                        limit := defaultCSKEYSLimit
+                        if len(parts) &gt;= 2 </span><span class="cov2" title="2">{
+                                prefix = parts[1]
+                        }</span>
+                        <span class="cov2" title="2">if len(parts) == 3 </span><span class="cov2" title="2">{
+                                l, err := strconv.Atoi(string(parts[2]))
+                                if err != nil || l &lt; 0 </span><span class="cov0" title="0">{
+                                        _ = respWriteError(w, "invalid limit")
+                                        return
+                                }</span>
+                                <span class="cov2" title="2">limit = l</span>
+                        }
+                        <span class="cov2" title="2">keys, err := s.store.Keys(prefix, limit)
+                        if err != nil </span><span class="cov1" title="1">{
+                                _ = respWriteError(w, err.Error())
+                                continue</span>
+                        }
+                        <span class="cov1" title="1">if len(keys) == 0 </span><span class="cov0" title="0">{
+                                if err := respWriteArrayHeader(w, 0); err != nil </span><span class="cov0" title="0">{
+                                        return
+                                }</span>
+                                <span class="cov0" title="0">_ = w.Flush()
+                                continue</span>
+                        }
+                        <span class="cov1" title="1">_ = respWriteArrayOfBulks(w, keys)</span>
+                case "CSPUBLISH":<span class="cov2" title="2">
+                        if len(parts) != 3 </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, "wrong number of arguments for CSPUBLISH")
+                                return
+                        }</span>
+                        <span class="cov2" title="2">n, err := s.pubsub.Publish(parts[1], parts[2])
+                        if err != nil </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, err.Error())
+                                continue</span>
+                        }
+                        <span class="cov2" title="2">_ = respWriteInt(w, int64(n))</span>
+                case "CSSUBSCRIBE":<span class="cov3" title="3">
+                        if len(parts) != 3 </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, "wrong number of arguments for CSSUBSCRIBE")
+                                return
+                        }</span>
+                        <span class="cov3" title="3">sec, err := strconv.ParseFloat(string(parts[2]), 64)
+                        if err != nil || math.IsNaN(sec) || math.IsInf(sec, 0) || sec &lt;= 0 || sec &gt; maxSubscribeTimeoutSec </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, "invalid timeout")
+                                return
+                        }</span>
+                        <span class="cov3" title="3">deadline := time.Now().Add(time.Duration(sec * float64(time.Second)))
+                        v, ok := s.pubsub.Subscribe(parts[1], deadline)
+                        if !ok </span><span class="cov0" title="0">{
                                 _ = respWriteBulk(w, nil)
                                 continue</span>
                         }
@@ -1553,10 +2054,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="5">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov4" title="4">{
+        if b == nil </span><span class="cov3" title="3">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov1" title="1">return *b.(*[]byte)</span>
+        <span class="cov2" title="2">return *b.(*[]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="5">{
@@ -1579,6 +2080,7 @@ type PythonWorker struct {
         DialNet    string // "unix" or "tcp"
         DialAddr   string // socket path or host:port
         CacheAddr  string // CADDYSNAKE_CACHE_ADDR: unix://path (Unix) or 127.0.0.1:port (Windows); empty = omit env
+        WorkerID   string // CADDYSNAKE_WORKER_ID: stable index 0..N-1 within the worker group
         EnvFiles   []string
         EnvVars    map[string]string
 
@@ -1587,7 +2089,7 @@ type PythonWorker struct {
         Proxy     *httputil.ReverseProxy
 }
 
-func NewPythonWorker(iface, app, workingDir, venv, lifespan, pyRuntime, pythonBin, scriptPath, cacheAddr string, envFiles []string, envVars map[string]string) (*PythonWorker, error) <span class="cov5" title="9">{
+func NewPythonWorker(iface, app, workingDir, venv, lifespan, pyRuntime, pythonBin, scriptPath, cacheAddr, workerID string, envFiles []string, envVars map[string]string) (*PythonWorker, error) <span class="cov5" title="9">{
         var socket *os.File
         var sockDir string
         var err error
@@ -1634,6 +2136,7 @@ func NewPythonWorker(iface, app, workingDir, venv, lifespan, pyRuntime, pythonBi
                 DialNet:    dialNet,
                 DialAddr:   dialAddr,
                 CacheAddr:  cacheAddr,
+                WorkerID:   workerID,
                 EnvFiles:   cloneEnvFiles(envFiles),
                 EnvVars:    cloneEnvVars(envVars),
         }
@@ -1690,7 +2193,7 @@ func (w *PythonWorker) Start() error <span class="cov5" title="9">{
         if err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov5" title="9">w.Cmd.Env = buildWorkerEnv(os.Environ(), fileVars, w.EnvVars, workerInternalEnv(w.Interface, w.CacheAddr)...)
+        <span class="cov5" title="9">w.Cmd.Env = buildWorkerEnv(os.Environ(), fileVars, w.EnvVars, workerInternalEnv(w.Interface, w.CacheAddr, w.WorkerID)...)
         setSysProcAttr(w.Cmd)
 
         if err := w.Cmd.Start(); err != nil </span><span class="cov1" title="1">{
@@ -1828,7 +2331,7 @@ func NewPythonWorkerGroup(iface, app, workingDir, venv, lifespan, runtime string
         <span class="cov5" title="9">errs := make([]error, count)
         workers := make([]*PythonWorker, count)
         for i := 0; i &lt; count; i++ </span><span class="cov5" title="9">{
-                workers[i], errs[i] = NewPythonWorker(iface, app, workingDir, venv, lifespan, runtime, pythonBin, scriptPath, cacheAddr, envFiles, envVars)
+                workers[i], errs[i] = NewPythonWorker(iface, app, workingDir, venv, lifespan, runtime, pythonBin, scriptPath, cacheAddr, strconv.Itoa(i), envFiles, envVars)
         }</span>
         <span class="cov5" title="9">wg := &amp;PythonWorkerGroup{
                 Workers:    workers,
@@ -2180,7 +2683,7 @@ var validModulePattern = regexp.MustCompile(`^[a-zA-Z_][\w.]*:[a-zA-Z_]\w*$`)
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
 func hasDotDotSegment(path string) bool <span class="cov7" title="137">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="1562">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="1560">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="284">{
                 if seg == ".." </span><span class="cov2" title="5">{
@@ -2368,15 +2871,15 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
         <span class="cov6" title="122">d.mu.RLock()
         app, ok := d.apps[key]
         d.mu.RUnlock()
-        if ok </span><span class="cov6" title="99">{
+        if ok </span><span class="cov6" title="98">{
                 return app, nil
         }</span>
 
-        <span class="cov4" title="23">d.mu.Lock()
+        <span class="cov4" title="24">d.mu.Lock()
         defer d.mu.Unlock()
 
         app, ok = d.apps[key]
-        if ok </span><span class="cov0" title="0">{
+        if ok </span><span class="cov1" title="1">{
                 return app, nil
         }</span>
 
@@ -2433,8 +2936,8 @@ func (d *DynamicApp) watchForChanges() <span class="cov1" title="1">{
 
         for </span><span class="cov1" title="1">{
                 select </span>{
-                case event, ok := &lt;-d.watcher.Events:<span class="cov0" title="0">
-                        if !ok </span><span class="cov0" title="0">{
+                case event, ok := &lt;-d.watcher.Events:<span class="cov1" title="1">
+                        if !ok </span><span class="cov1" title="1">{
                                 return
                         }</span>
                         <span class="cov0" title="0">if !isPythonFileEvent(event) </span><span class="cov0" title="0">{
@@ -2479,11 +2982,11 @@ func (d *DynamicApp) watchForChanges() <span class="cov1" title="1">{
                                 return
                         }</span>
                         <span class="cov0" title="0">d.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-d.stopCh:<span class="cov1" title="1">
+                case &lt;-d.stopCh:<span class="cov0" title="0">
                         if debounceTimer != nil </span><span class="cov0" title="0">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov1" title="1">return</span>
+                        <span class="cov0" title="0">return</span>
                 }
         }
 }
@@ -2742,24 +3245,24 @@ func loadEnvFiles(workingDir string, paths []string) (map[string]string, error) 
         <span class="cov3" title="10">return merged, nil</span>
 }
 
-func parseEnvSlice(base []string) map[string]string <span class="cov4" title="11">{
+func parseEnvSlice(base []string) map[string]string <span class="cov4" title="13">{
         m := make(map[string]string, len(base))
-        for _, entry := range base </span><span class="cov9" title="1030">{
+        for _, entry := range base </span><span class="cov9" title="1036">{
                 key, value, ok := strings.Cut(entry, "=")
                 if !ok </span><span class="cov0" title="0">{
                         continue</span>
                 }
-                <span class="cov9" title="1030">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
+                <span class="cov9" title="1036">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
                         key = key[:idx]
                 }</span>
-                <span class="cov9" title="1030">m[key] = value</span>
+                <span class="cov9" title="1036">m[key] = value</span>
         }
-        <span class="cov4" title="11">return m</span>
+        <span class="cov4" title="13">return m</span>
 }
 
 func envMapToSlice(m map[string]string) []string <span class="cov3" title="10">{
         out := make([]string, 0, len(m))
-        for k, v := range m </span><span class="cov10" title="1052">{
+        for k, v := range m </span><span class="cov10" title="1057">{
                 out = append(out, k+"="+v)
         }</span>
         <span class="cov3" title="10">return out</span>
@@ -2775,26 +3278,29 @@ func buildWorkerEnv(base []string, fileVars, inlineVars map[string]string, extra
         <span class="cov3" title="10">for k, v := range inlineVars </span><span class="cov2" title="3">{
                 merged[k] = v
         }</span>
-        <span class="cov3" title="10">for _, entry := range extra </span><span class="cov5" title="26">{
+        <span class="cov3" title="10">for _, entry := range extra </span><span class="cov5" title="31">{
                 key, value, ok := strings.Cut(entry, "=")
                 if !ok </span><span class="cov0" title="0">{
                         continue</span>
                 }
-                <span class="cov5" title="26">merged[key] = value</span>
+                <span class="cov5" title="31">merged[key] = value</span>
         }
         <span class="cov3" title="10">return envMapToSlice(merged)</span>
 }
 
-func workerInternalEnv(iface, cacheAddr string) []string <span class="cov3" title="9">{
+func workerInternalEnv(iface, cacheAddr, workerID string) []string <span class="cov4" title="11">{
         extra := []string{"PYTHONUNBUFFERED=1"}
-        if cacheAddr != "" </span><span class="cov3" title="5">{
+        if cacheAddr != "" </span><span class="cov3" title="6">{
                 extra = append(extra,
                         EnvCaddysnakeCacheAddr+"="+cacheAddr,
                         EnvCaddysnakeWorkerInterface+"="+iface,
                         EnvCaddysnakeCacheTimeoutSeconds+"="+strconv.Itoa(DefaultCacheClientTimeoutSec),
                 )
-        }</span>
-        <span class="cov3" title="9">return extra</span>
+                if workerID != "" </span><span class="cov3" title="6">{
+                        extra = append(extra, EnvCaddysnakeWorkerID+"="+workerID)
+                }</span>
+        }
+        <span class="cov4" title="11">return extra</span>
 }
 </pre>
 		
