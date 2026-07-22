@@ -59,9 +59,9 @@
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cache_server.go (71.4%)</option>
 				
-				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (65.7%)</option>
+				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (65.5%)</option>
 				
-				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (48.4%)</option>
+				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (48.9%)</option>
 				
 				<option value="file4">github.com/mliezun/caddy-snake/env_file.go (76.0%)</option>
 				
@@ -922,7 +922,7 @@ func (ps *pubSub) channelLocked(name string) *pubSubChannel <span class="cov3" t
 }
 
 func (ps *pubSub) removeWaiter(ch *pubSubChannel, w *pubSubWaiter) <span class="cov3" title="4">{
-        for i, x := range ch.waiters </span><span class="cov3" title="4">{
+        for i, x := range ch.waiters </span><span class="cov3" title="5">{
                 if x == w </span><span class="cov3" title="4">{
                         ch.waiters = append(ch.waiters[:i], ch.waiters[i+1:]...)
                         return
@@ -2146,10 +2146,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="5">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov3" title="4">{
+        if b == nil </span><span class="cov4" title="5">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov1" title="1">return *b.(*[]byte)</span>
+        <span class="cov0" title="0">return *b.(*[]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="5">{
@@ -3099,15 +3099,15 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
         <span class="cov6" title="122">d.mu.RLock()
         app, ok := d.apps[key]
         d.mu.RUnlock()
-        if ok </span><span class="cov6" title="99">{
+        if ok </span><span class="cov6" title="98">{
                 return app, nil
         }</span>
 
-        <span class="cov4" title="23">d.mu.Lock()
+        <span class="cov4" title="24">d.mu.Lock()
         defer d.mu.Unlock()
 
         app, ok = d.apps[key]
-        if ok </span><span class="cov0" title="0">{
+        if ok </span><span class="cov1" title="1">{
                 return app, nil
         }</span>
 
@@ -3323,7 +3323,7 @@ func validateEnvVarName(name string) error <span class="cov4" title="11">{
         if !validEnvVarName.MatchString(name) </span><span class="cov1" title="1">{
                 return fmt.Errorf("must match [A-Za-z_][A-Za-z0-9_]*")
         }</span>
-        <span class="cov4" title="10">if name == "PYTHONUNBUFFERED" || strings.HasPrefix(name, "CADDYSNAKE_") </span><span class="cov3" title="5">{
+        <span class="cov3" title="10">if name == "PYTHONUNBUFFERED" || strings.HasPrefix(name, "CADDYSNAKE_") </span><span class="cov3" title="5">{
                 return fmt.Errorf("reserved environment variable name")
         }</span>
         <span class="cov3" title="5">return nil</span>
@@ -3442,7 +3442,7 @@ func parseEnvFile(path string) (map[string]string, error) <span class="cov2" tit
         <span class="cov2" title="3">return vars, nil</span>
 }
 
-func loadEnvFiles(workingDir string, paths []string) (map[string]string, error) <span class="cov4" title="10">{
+func loadEnvFiles(workingDir string, paths []string) (map[string]string, error) <span class="cov3" title="10">{
         merged := make(map[string]string)
         for _, p := range paths </span><span class="cov1" title="2">{
                 if p == "" </span><span class="cov0" title="0">{
@@ -3470,50 +3470,50 @@ func loadEnvFiles(workingDir string, paths []string) (map[string]string, error) 
                         merged[k] = v
                 }</span>
         }
-        <span class="cov4" title="10">return merged, nil</span>
+        <span class="cov3" title="10">return merged, nil</span>
 }
 
 func parseEnvSlice(base []string) map[string]string <span class="cov4" title="13">{
         m := make(map[string]string, len(base))
-        for _, entry := range base </span><span class="cov9" title="955">{
+        for _, entry := range base </span><span class="cov9" title="1036">{
                 key, value, ok := strings.Cut(entry, "=")
                 if !ok </span><span class="cov0" title="0">{
                         continue</span>
                 }
-                <span class="cov9" title="955">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
+                <span class="cov9" title="1036">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
                         key = key[:idx]
                 }</span>
-                <span class="cov9" title="955">m[key] = value</span>
+                <span class="cov9" title="1036">m[key] = value</span>
         }
         <span class="cov4" title="13">return m</span>
 }
 
-func envMapToSlice(m map[string]string) []string <span class="cov4" title="10">{
+func envMapToSlice(m map[string]string) []string <span class="cov3" title="10">{
         out := make([]string, 0, len(m))
-        for k, v := range m </span><span class="cov10" title="976">{
+        for k, v := range m </span><span class="cov10" title="1057">{
                 out = append(out, k+"="+v)
         }</span>
-        <span class="cov4" title="10">return out</span>
+        <span class="cov3" title="10">return out</span>
 }
 
 // buildWorkerEnv merges environment variables with precedence:
 // base (process env) &lt; fileVars &lt; inlineVars &lt; extra (internal vars).
-func buildWorkerEnv(base []string, fileVars, inlineVars map[string]string, extra ...string) []string <span class="cov4" title="10">{
+func buildWorkerEnv(base []string, fileVars, inlineVars map[string]string, extra ...string) []string <span class="cov3" title="10">{
         merged := parseEnvSlice(base)
         for k, v := range fileVars </span><span class="cov1" title="2">{
                 merged[k] = v
         }</span>
-        <span class="cov4" title="10">for k, v := range inlineVars </span><span class="cov2" title="3">{
+        <span class="cov3" title="10">for k, v := range inlineVars </span><span class="cov2" title="3">{
                 merged[k] = v
         }</span>
-        <span class="cov4" title="10">for _, entry := range extra </span><span class="cov5" title="31">{
+        <span class="cov3" title="10">for _, entry := range extra </span><span class="cov5" title="31">{
                 key, value, ok := strings.Cut(entry, "=")
                 if !ok </span><span class="cov0" title="0">{
                         continue</span>
                 }
                 <span class="cov5" title="31">merged[key] = value</span>
         }
-        <span class="cov4" title="10">return envMapToSlice(merged)</span>
+        <span class="cov3" title="10">return envMapToSlice(merged)</span>
 }
 
 func workerInternalEnv(iface, cacheAddr, workerID string) []string <span class="cov4" title="11">{
