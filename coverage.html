@@ -55,11 +55,11 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (85.7%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (83.1%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cache_server.go (71.4%)</option>
 				
-				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (65.5%)</option>
+				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (65.9%)</option>
 				
 				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (48.4%)</option>
 				
@@ -229,16 +229,16 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="6">{
                         <span class="cov4" title="2">debounceTimer = time.AfterFunc(debounceDuration, func() </span><span class="cov1" title="1">{
                                 a.reload()
                         }</span>)
-                case err, ok := &lt;-a.watcher.Errors:<span class="cov1" title="1">
-                        if !ok </span><span class="cov1" title="1">{
+                case err, ok := &lt;-a.watcher.Errors:<span class="cov0" title="0">
+                        if !ok </span><span class="cov0" title="0">{
                                 return
                         }</span>
                         <span class="cov0" title="0">a.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-a.stopCh:<span class="cov7" title="4">
+                case &lt;-a.stopCh:<span class="cov7" title="5">
                         if debounceTimer != nil </span><span class="cov1" title="1">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov7" title="4">return</span>
+                        <span class="cov7" title="5">return</span>
                 }
         }
 }
@@ -1589,93 +1589,50 @@ type AppServer interface {
         HandleRequest(w http.ResponseWriter, r *http.Request) error
 }
 
-// DefaultStartTimeout is how long Provision waits for each Python worker to
-// become ready when start_timeout is omitted.
-const DefaultStartTimeout = 120 * time.Second
-
-// startTimeoutWarnAfter is when a slow-start warning is logged if the configured
-// start_timeout allows waiting longer. Overridable via
-// CADDYSNAKE_START_TIMEOUT_WARN_AFTER (duration string) for integration tests.
-var startTimeoutWarnAfter = DefaultStartTimeout
-
-// errWorkerExited indicates the Python worker process exited before its socket
-// or port file became ready.
-var errWorkerExited = errors.New("python worker exited before becoming ready")
-
-func applyStartTimeoutWarnAfterEnv() <span class="cov1" title="1">{
-        if v := os.Getenv("CADDYSNAKE_START_TIMEOUT_WARN_AFTER"); v != "" </span><span class="cov0" title="0">{
-                d, err := time.ParseDuration(v)
-                if err == nil &amp;&amp; d &gt; 0 </span><span class="cov0" title="0">{
-                        startTimeoutWarnAfter = d
-                }</span>
-        }
-}
-
-// parseCLIEnvVars parses repeated --env-var NAME=VALUE flags into a map.
-func parseCLIEnvVars(flags []string) (map[string]string, error) <span class="cov3" title="3">{
-        if len(flags) == 0 </span><span class="cov0" title="0">{
-                return nil, nil
-        }</span>
-        <span class="cov3" title="3">out := make(map[string]string, len(flags))
-        for _, raw := range flags </span><span class="cov3" title="4">{
-                name, value, ok := strings.Cut(raw, "=")
-                if !ok || name == "" </span><span class="cov1" title="1">{
-                        return nil, fmt.Errorf("invalid --env-var %q (want NAME=VALUE)", raw)
-                }</span>
-                <span class="cov3" title="3">if err := validateEnvVarName(name); err != nil </span><span class="cov1" title="1">{
-                        return nil, fmt.Errorf("invalid --env-var name %q: %w", name, err)
-                }</span>
-                <span class="cov2" title="2">out[name] = value</span>
-        }
-        <span class="cov1" title="1">return out, nil</span>
-}
-
-// CaddySnake module that communicates with a Python app
+// CaddySnake is an HTTP handler that serves Python WSGI, ASGI, or ESGI apps
+// by spawning worker subprocesses and proxying requests to them.
+//
+// Exactly one of module_wsgi, module_asgi, or module_esgi must be set.
+// Caddyfile: the `python` directive (see https://caddy-snake.readthedocs.io/).
 type CaddySnake struct {
-        ModuleWsgi   string            `json:"module_wsgi,omitempty"`
-        ModuleAsgi   string            `json:"module_asgi,omitempty"`
-        ModuleEsgi   string            `json:"module_esgi,omitempty"`
-        Runtime      string            `json:"runtime,omitempty"`
-        Lifespan     string            `json:"lifespan,omitempty"`
-        WorkingDir   string            `json:"working_dir,omitempty"`
-        VenvPath     string            `json:"venv_path,omitempty"`
-        Workers      string            `json:"workers,omitempty"`
-        StartTimeout string            `json:"start_timeout,omitempty"`
-        Autoreload   string            `json:"autoreload,omitempty"`
-        PythonPath   string            `json:"python_path,omitempty"`
-        EnvFiles     []string          `json:"env_files,omitempty"`
-        EnvVars      map[string]string `json:"env_vars,omitempty"`
-        logger       *zap.Logger
-        app          AppServer
-        cacheSrv     *cacheServer
-}
+        // WSGI app import path as "module:variable" (e.g. "main:app" or "mysite.wsgi:application").
+        // Mutually exclusive with module_asgi and module_esgi. Supports Caddy placeholders for dynamic loading.
+        ModuleWsgi string `json:"module_wsgi,omitempty"`
+        // ASGI app import path as "module:variable" (e.g. "main:app" for FastAPI/Starlette).
+        // Mutually exclusive with module_wsgi and module_esgi. Supports Caddy placeholders for dynamic loading.
+        ModuleAsgi string `json:"module_asgi,omitempty"`
+        // ESGI app import path as "module:variable" (synchronous application(scope, protocol) callable).
+        // Mutually exclusive with module_wsgi and module_asgi. Supports Caddy placeholders for dynamic loading.
+        ModuleEsgi string `json:"module_esgi,omitempty"`
+        // Python worker runtime at the gateway boundary.
+        // WSGI: "sync" (default) or "gevent". ESGI: "gevent" only (default).
+        // ASGI: "native" or "uvloop" (default when omitted: "uvloop").
+        Runtime string `json:"runtime,omitempty"`
+        // ASGI lifespan protocol: "on" or "off" (default). Only applies with module_asgi.
+        Lifespan string `json:"lifespan,omitempty"`
+        // Working directory for the Python app (imports, relative paths, and autoreload watch root).
+        // Supports Caddy placeholders for dynamic resolution per request.
+        WorkingDir string `json:"working_dir,omitempty"`
+        // Path to a Python virtual environment; its site-packages are added to sys.path.
+        // Caddyfile subdirective name is "venv". Supports Caddy placeholders.
+        VenvPath string `json:"venv_path,omitempty"`
+        // Number of worker processes to spawn. Defaults to GOMAXPROCS (CPU count) when empty or "0".
+        Workers string `json:"workers,omitempty"`
+        // When set to "on", watch .py files under working_dir and reload workers on changes.
+        // Caddyfile: the bare "autoreload" subdirective.
+        Autoreload string `json:"autoreload,omitempty"`
+        // Path to the Python interpreter. Defaults to venv/bin/python when venv_path is set, else system python3.
+        PythonPath string `json:"python_path,omitempty"`
+        // Dotenv-style files loaded into each worker environment (later files override earlier keys).
+        // Relative paths resolve against working_dir when set. Caddyfile: repeatable "env_file" subdirective.
+        EnvFiles []string `json:"env_files,omitempty"`
+        // Individual environment variables for workers. Applied after env_files (overrides file values).
+        // Caddyfile: repeatable "env_var NAME value". Cannot set PYTHONUNBUFFERED or CADDYSNAKE_*.
+        EnvVars map[string]string `json:"env_vars,omitempty"`
 
-// parseStartTimeout parses a Caddyfile/JSON start_timeout value.
-// Empty means DefaultStartTimeout. "-1" means wait indefinitely (until the
-// worker is ready or the process exits). Other values use Caddy durations.
-func parseStartTimeout(s string) (time.Duration, error) <span class="cov7" title="25">{
-        if s == "" </span><span class="cov7" title="17">{
-                return DefaultStartTimeout, nil
-        }</span>
-        <span class="cov5" title="8">if s == "-1" </span><span class="cov2" title="2">{
-                return -1, nil
-        }</span>
-        <span class="cov4" title="6">d, err := caddy.ParseDuration(s)
-        if err != nil </span><span class="cov1" title="1">{
-                return 0, fmt.Errorf("invalid start_timeout: %w", err)
-        }</span>
-        <span class="cov4" title="5">if d &lt;= 0 </span><span class="cov3" title="3">{
-                return 0, fmt.Errorf("start_timeout must be a positive duration or -1, got %q", s)
-        }</span>
-        <span class="cov2" title="2">return d, nil</span>
-}
-
-// effectiveStartTimeout maps a Go API zero value to DefaultStartTimeout.
-func effectiveStartTimeout(d time.Duration) time.Duration <span class="cov5" title="8">{
-        if d == 0 </span><span class="cov3" title="3">{
-                return DefaultStartTimeout
-        }</span>
-        <span class="cov4" title="5">return d</span>
+        logger   *zap.Logger
+        app      AppServer
+        cacheSrv *cacheServer
 }
 
 // effectivePythonRuntime returns the runtime string passed to the Python worker.
@@ -1690,7 +1647,7 @@ func effectivePythonRuntime(iface, runtime string) string <span class="cov7" tit
         <span class="cov7" title="17">if iface == "asgi" </span><span class="cov5" title="7">{
                 return "uvloop"
         }</span>
-        <span class="cov5" title="10">if iface == "esgi" </span><span class="cov1" title="1">{
+        <span class="cov6" title="10">if iface == "esgi" </span><span class="cov1" title="1">{
                 return "gevent"
         }</span>
         <span class="cov5" title="9">return "sync"</span>
@@ -1707,24 +1664,24 @@ func validatePythonRuntime(iface, runtime string) error <span class="cov6" title
                 if eff != "gevent" </span><span class="cov1" title="1">{
                         return fmt.Errorf("esgi runtime must be gevent, got %q", eff)
                 }</span>
-        case "asgi":<span class="cov3" title="4">
+        case "asgi":<span class="cov4" title="4">
                 if eff != "native" &amp;&amp; eff != "uvloop" </span><span class="cov1" title="1">{
                         return fmt.Errorf("asgi runtime must be native or uvloop, got %q", eff)
                 }</span>
         default:<span class="cov0" title="0">
                 return fmt.Errorf("unknown python interface %q", iface)</span>
         }
-        <span class="cov5" title="10">return nil</span>
+        <span class="cov6" title="10">return nil</span>
 }
 
 // UnmarshalCaddyfile implements caddyfile.Unmarshaler.
-func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span class="cov8" title="38">{
-        for d.Next() </span><span class="cov8" title="38">{
+func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span class="cov8" title="36">{
+        for d.Next() </span><span class="cov8" title="36">{
                 args := d.RemainingArgs()
-                if len(args) == 1 </span><span class="cov3" title="4">{
+                if len(args) == 1 </span><span class="cov4" title="4">{
                         f.ModuleWsgi = args[0]
-                }</span> else<span class="cov8" title="34"> if len(args) == 0 </span><span class="cov8" title="33">{
-                        for nesting := d.Nesting(); d.NextBlock(nesting); </span><span class="cov10" title="68">{
+                }</span> else<span class="cov8" title="32"> if len(args) == 0 </span><span class="cov8" title="31">{
+                        for nesting := d.Nesting(); d.NextBlock(nesting); </span><span class="cov10" title="63">{
                                 switch d.Val() </span>{
                                 case "module_asgi":<span class="cov6" title="15">
                                         if !d.Args(&amp;f.ModuleAsgi) </span><span class="cov1" title="1">{
@@ -1734,7 +1691,7 @@ func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span clas
                                         if !d.Args(&amp;f.ModuleEsgi) </span><span class="cov0" title="0">{
                                                 return d.Errf("expected exactly one argument for module_esgi")
                                         }</span>
-                                case "module_wsgi":<span class="cov7" title="18">
+                                case "module_wsgi":<span class="cov7" title="16">
                                         if !d.Args(&amp;f.ModuleWsgi) </span><span class="cov2" title="2">{
                                                 return d.Errf("expected exactly one argument for module_wsgi")
                                         }</span>
@@ -1742,11 +1699,11 @@ func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span clas
                                         if !d.Args(&amp;f.Runtime) </span><span class="cov0" title="0">{
                                                 return d.Errf("expected exactly one argument for runtime")
                                         }</span>
-                                case "lifespan":<span class="cov3" title="4">
+                                case "lifespan":<span class="cov4" title="4">
                                         if !d.Args(&amp;f.Lifespan) || (f.Lifespan != "on" &amp;&amp; f.Lifespan != "off") </span><span class="cov2" title="2">{
                                                 return d.Errf("expected exactly one argument for lifespan: on|off")
                                         }</span>
-                                case "working_dir":<span class="cov5" title="10">
+                                case "working_dir":<span class="cov6" title="10">
                                         if !d.Args(&amp;f.WorkingDir) </span><span class="cov1" title="1">{
                                                 return d.Errf("expected exactly one argument for working_dir")
                                         }</span>
@@ -1757,13 +1714,6 @@ func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span clas
                                 case "workers":<span class="cov5" title="9">
                                         if !d.Args(&amp;f.Workers) </span><span class="cov1" title="1">{
                                                 return d.Errf("expected exactly one argument for workers")
-                                        }</span>
-                                case "start_timeout":<span class="cov3" title="3">
-                                        if !d.Args(&amp;f.StartTimeout) </span><span class="cov0" title="0">{
-                                                return d.Errf("expected exactly one argument for start_timeout")
-                                        }</span>
-                                        <span class="cov3" title="3">if _, err := parseStartTimeout(f.StartTimeout); err != nil </span><span class="cov1" title="1">{
-                                                return d.Errf("%v", err)
                                         }</span>
                                 case "autoreload":<span class="cov0" title="0">
                                         f.Autoreload = "on"</span>
@@ -1797,7 +1747,7 @@ func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span clas
                         return d.ArgErr()
                 }</span>
         }
-        <span class="cov7" title="26">return nil</span>
+        <span class="cov7" title="25">return nil</span>
 }
 
 // CaddyModule returns the Caddy module information.
@@ -1832,18 +1782,13 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
                 workers = runtime.GOMAXPROCS(0)
         }</span>
 
-        <span class="cov5" title="8">startTimeout, err := parseStartTimeout(f.StartTimeout)
-        if err != nil </span><span class="cov0" title="0">{
-                return err
-        }</span>
-
         <span class="cov5" title="8">isDynamic := containsPlaceholder(f.ModuleWsgi) || containsPlaceholder(f.ModuleAsgi) ||
                 containsPlaceholder(f.ModuleEsgi) ||
                 containsPlaceholder(f.WorkingDir) || containsPlaceholder(f.VenvPath) ||
                 envFilesContainPlaceholder(f.EnvFiles) || envMapContainsPlaceholder(f.EnvVars)
 
         if isDynamic </span><span class="cov3" title="3">{
-                if err = f.provisionDynamic(workers, cacheAddr, startTimeout); err != nil </span><span class="cov0" title="0">{
+                if err = f.provisionDynamic(workers, cacheAddr); err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
                 <span class="cov3" title="3">success = true
@@ -1857,7 +1802,7 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
 
         if f.ModuleWsgi != "" </span><span class="cov2" title="2">{
                 rt := effectivePythonRuntime("wsgi", f.Runtime)
-                f.app, err = NewPythonWorkerGroup("wsgi", f.ModuleWsgi, f.WorkingDir, f.VenvPath, f.Lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, f.logger)
+                f.app, err = NewPythonWorkerGroup("wsgi", f.ModuleWsgi, f.WorkingDir, f.VenvPath, f.Lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars)
                 if err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
@@ -1867,14 +1812,14 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
                 <span class="cov2" title="2">f.logger.Info("serving wsgi app", zap.String("module_wsgi", f.ModuleWsgi), zap.String("working_dir", f.WorkingDir), zap.String("venv_path", f.VenvPath), zap.String("python", pythonBin), zap.String("runtime", rt))</span>
         } else<span class="cov3" title="3"> if f.ModuleAsgi != "" </span><span class="cov2" title="2">{
                 rt := effectivePythonRuntime("asgi", f.Runtime)
-                f.app, err = NewPythonWorkerGroup("asgi", f.ModuleAsgi, f.WorkingDir, f.VenvPath, f.Lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, f.logger)
+                f.app, err = NewPythonWorkerGroup("asgi", f.ModuleAsgi, f.WorkingDir, f.VenvPath, f.Lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars)
                 if err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
                 <span class="cov2" title="2">f.logger.Info("serving asgi app", zap.String("module_asgi", f.ModuleAsgi), zap.String("working_dir", f.WorkingDir), zap.String("venv_path", f.VenvPath), zap.String("python", pythonBin), zap.String("runtime", rt))</span>
         } else<span class="cov1" title="1"> if f.ModuleEsgi != "" </span><span class="cov0" title="0">{
                 rt := effectivePythonRuntime("esgi", f.Runtime)
-                f.app, err = NewPythonWorkerGroup("esgi", f.ModuleEsgi, f.WorkingDir, f.VenvPath, "", rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, f.logger)
+                f.app, err = NewPythonWorkerGroup("esgi", f.ModuleEsgi, f.WorkingDir, f.VenvPath, "", rt, workers, pythonBin, cacheAddr, envFiles, envVars)
                 if err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
@@ -1886,7 +1831,7 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
                 return errors.New("a wsgi, asgi, or esgi app must be specified")
         }</span>
 
-        <span class="cov3" title="4">if f.Autoreload == "on" </span><span class="cov0" title="0">{
+        <span class="cov4" title="4">if f.Autoreload == "on" </span><span class="cov0" title="0">{
                 watchDir := f.WorkingDir
                 if watchDir == "" </span><span class="cov0" title="0">{
                         watchDir = "."
@@ -1900,17 +1845,17 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
                 if f.ModuleWsgi != "" </span><span class="cov0" title="0">{
                         rt := effectivePythonRuntime("wsgi", f.Runtime)
                         factory = func() (AppServer, error) </span><span class="cov0" title="0">{
-                                return NewPythonWorkerGroup("wsgi", f.ModuleWsgi, f.WorkingDir, f.VenvPath, f.Lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, f.logger)
+                                return NewPythonWorkerGroup("wsgi", f.ModuleWsgi, f.WorkingDir, f.VenvPath, f.Lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars)
                         }</span>
                 } else<span class="cov0" title="0"> if f.ModuleAsgi != "" </span><span class="cov0" title="0">{
                         rt := effectivePythonRuntime("asgi", f.Runtime)
                         factory = func() (AppServer, error) </span><span class="cov0" title="0">{
-                                return NewPythonWorkerGroup("asgi", f.ModuleAsgi, f.WorkingDir, f.VenvPath, f.Lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, f.logger)
+                                return NewPythonWorkerGroup("asgi", f.ModuleAsgi, f.WorkingDir, f.VenvPath, f.Lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars)
                         }</span>
                 } else<span class="cov0" title="0"> {
                         rt := effectivePythonRuntime("esgi", f.Runtime)
                         factory = func() (AppServer, error) </span><span class="cov0" title="0">{
-                                return NewPythonWorkerGroup("esgi", f.ModuleEsgi, f.WorkingDir, f.VenvPath, "", rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, f.logger)
+                                return NewPythonWorkerGroup("esgi", f.ModuleEsgi, f.WorkingDir, f.VenvPath, "", rt, workers, pythonBin, cacheAddr, envFiles, envVars)
                         }</span>
                 }
 
@@ -1921,25 +1866,24 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
                 }</span>
         }
 
-        <span class="cov3" title="4">success = true
+        <span class="cov4" title="4">success = true
         return nil</span>
 }
 
 // provisionDynamic sets up the module in dynamic mode where Caddy placeholders
 // in module_wsgi/module_asgi/module_esgi, working_dir, or venv are resolved per-request.
-func (f *CaddySnake) provisionDynamic(workers int, cacheAddr string, startTimeout time.Duration) error <span class="cov3" title="3">{
+func (f *CaddySnake) provisionDynamic(workers int, cacheAddr string) error <span class="cov3" title="3">{
         autoreload := f.Autoreload == "on"
         pythonPath := f.PythonPath
         envFilePatterns := cloneEnvFiles(f.EnvFiles)
         envVarPatterns := cloneEnvVars(f.EnvVars)
-        logger := f.logger
 
         if f.ModuleWsgi != "" </span><span class="cov1" title="1">{
                 lifespan := f.Lifespan
                 rt := effectivePythonRuntime("wsgi", f.Runtime)
                 factory := func(module, dir, venv string, envFiles []string, envVars map[string]string) (AppServer, error) </span><span class="cov0" title="0">{
                         pythonBin := resolvePythonInterpreter(pythonPath, venv)
-                        return NewPythonWorkerGroup("wsgi", module, dir, venv, lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, logger)
+                        return NewPythonWorkerGroup("wsgi", module, dir, venv, lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars)
                 }</span>
                 <span class="cov1" title="1">var err error
                 f.app, err = NewDynamicApp(f.ModuleWsgi, f.WorkingDir, f.VenvPath, envFilePatterns, envVarPatterns, factory, f.logger, autoreload, nil)
@@ -1959,7 +1903,7 @@ func (f *CaddySnake) provisionDynamic(workers int, cacheAddr string, startTimeou
                 rt := effectivePythonRuntime("asgi", f.Runtime)
                 factory := func(module, dir, venv string, envFiles []string, envVars map[string]string) (AppServer, error) </span><span class="cov1" title="1">{
                         pythonBin := resolvePythonInterpreter(pythonPath, venv)
-                        return NewPythonWorkerGroup("asgi", module, dir, venv, lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, logger)
+                        return NewPythonWorkerGroup("asgi", module, dir, venv, lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars)
                 }</span>
                 <span class="cov2" title="2">var err error
                 f.app, err = NewDynamicApp(f.ModuleAsgi, f.WorkingDir, f.VenvPath, envFilePatterns, envVarPatterns, factory, f.logger, autoreload, nil)
@@ -1975,7 +1919,7 @@ func (f *CaddySnake) provisionDynamic(workers int, cacheAddr string, startTimeou
                 rt := effectivePythonRuntime("esgi", f.Runtime)
                 factory := func(module, dir, venv string, envFiles []string, envVars map[string]string) (AppServer, error) </span><span class="cov0" title="0">{
                         pythonBin := resolvePythonInterpreter(pythonPath, venv)
-                        return NewPythonWorkerGroup("esgi", module, dir, venv, "", rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, logger)
+                        return NewPythonWorkerGroup("esgi", module, dir, venv, "", rt, workers, pythonBin, cacheAddr, envFiles, envVars)
                 }</span>
                 <span class="cov0" title="0">var err error
                 f.app, err = NewDynamicApp(f.ModuleEsgi, f.WorkingDir, f.VenvPath, envFilePatterns, envVarPatterns, factory, f.logger, autoreload, nil)
@@ -2015,7 +1959,7 @@ func (m *CaddySnake) Validate() error <span class="cov6" title="14">{
         switch </span>{
         case m.ModuleWsgi != "":<span class="cov4" title="6">
                 iface = "wsgi"</span>
-        case m.ModuleAsgi != "":<span class="cov3" title="4">
+        case m.ModuleAsgi != "":<span class="cov4" title="4">
                 iface = "asgi"</span>
         default:<span class="cov2" title="2">
                 iface = "esgi"</span>
@@ -2023,15 +1967,12 @@ func (m *CaddySnake) Validate() error <span class="cov6" title="14">{
         <span class="cov6" title="12">if err := validatePythonRuntime(iface, m.Runtime); err != nil </span><span class="cov2" title="2">{
                 return err
         }</span>
-        <span class="cov5" title="10">if m.Workers != "" </span><span class="cov4" title="5">{
+        <span class="cov6" title="10">if m.Workers != "" </span><span class="cov4" title="5">{
                 w, err := strconv.Atoi(m.Workers)
                 if err != nil || w &lt; 0 </span><span class="cov2" title="2">{
                         return fmt.Errorf("invalid workers value: %s", m.Workers)
                 }</span>
         }
-        <span class="cov5" title="8">if _, err := parseStartTimeout(m.StartTimeout); err != nil </span><span class="cov0" title="0">{
-                return err
-        }</span>
         <span class="cov5" title="8">if m.Lifespan != "" &amp;&amp; m.Lifespan != "on" &amp;&amp; m.Lifespan != "off" </span><span class="cov1" title="1">{
                 return fmt.Errorf("lifespan must be 'on' or 'off', got: %s", m.Lifespan)
         }</span>
@@ -2089,7 +2030,7 @@ func resolvePythonInterpreter(pythonPath, venvPath string) string <span class="c
                 return pythonPath
         }</span>
 
-        <span class="cov5" title="10">if venvPath != "" </span><span class="cov3" title="3">{
+        <span class="cov6" title="10">if venvPath != "" </span><span class="cov3" title="3">{
                 var binDir string
                 if runtime.GOOS == "windows" </span><span class="cov0" title="0">{
                         binDir = "Scripts"
@@ -2119,18 +2060,18 @@ func writeCaddysnakePyBundle() (scriptPath, bundleDir string, err error) <span c
         if err != nil </span><span class="cov1" title="1">{
                 return "", "", err
         }</span>
-        <span class="cov5" title="10">if runtime.GOOS != "windows" </span><span class="cov5" title="10">{
+        <span class="cov6" title="10">if runtime.GOOS != "windows" </span><span class="cov6" title="10">{
                 if chErr := os.Chmod(bundleDir, 0700); chErr != nil </span><span class="cov0" title="0">{
                         os.RemoveAll(bundleDir)
                         return "", "", chErr
                 }</span>
         }
-        <span class="cov5" title="10">scriptPath = filepath.Join(bundleDir, "worker_main.py")
+        <span class="cov6" title="10">scriptPath = filepath.Join(bundleDir, "worker_main.py")
         if wrErr := os.WriteFile(scriptPath, []byte(caddysnake_py), 0600); wrErr != nil </span><span class="cov0" title="0">{
                 os.RemoveAll(bundleDir)
                 return "", "", wrErr
         }</span>
-        <span class="cov5" title="10">return scriptPath, bundleDir, nil</span>
+        <span class="cov6" title="10">return scriptPath, bundleDir, nil</span>
 }
 
 // proxyBufferPool implements httputil.BufferPool using sync.Pool to reduce GC pressure.
@@ -2153,33 +2094,29 @@ func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="5">{
 var sharedProxyBufferPool = &amp;proxyBufferPool{}
 
 type PythonWorker struct {
-        Interface    string
-        App          string
-        WorkingDir   string
-        Venv         string
-        Lifespan     string
-        Runtime      string
-        PythonBin    string
-        Socket       *os.File
-        SockDir      string // private directory containing the socket (Unix only)
-        ScriptPath   string
-        DialNet      string // "unix" or "tcp"
-        DialAddr     string // socket path or host:port
-        CacheAddr    string // CADDYSNAKE_CACHE_ADDR: unix://path (Unix) or 127.0.0.1:port (Windows); empty = omit env
-        WorkerID     string // CADDYSNAKE_WORKER_ID: stable index 0..N-1 within the worker group
-        EnvFiles     []string
-        EnvVars      map[string]string
-        StartTimeout time.Duration // 0 = DefaultStartTimeout; &lt;0 = indefinite
-        logger       *zap.Logger
+        Interface  string
+        App        string
+        WorkingDir string
+        Venv       string
+        Lifespan   string
+        Runtime    string
+        PythonBin  string
+        Socket     *os.File
+        SockDir    string // private directory containing the socket (Unix only)
+        ScriptPath string
+        DialNet    string // "unix" or "tcp"
+        DialAddr   string // socket path or host:port
+        CacheAddr  string // CADDYSNAKE_CACHE_ADDR: unix://path (Unix) or 127.0.0.1:port (Windows); empty = omit env
+        WorkerID   string // CADDYSNAKE_WORKER_ID: stable index 0..N-1 within the worker group
+        EnvFiles   []string
+        EnvVars    map[string]string
 
         Cmd       *exec.Cmd
-        cmdWaitCh chan error // receives Cmd.Wait result; only Wait once
-        cmdReaped bool
         Transport *http.Transport
         Proxy     *httputil.ReverseProxy
 }
 
-func NewPythonWorker(iface, app, workingDir, venv, lifespan, pyRuntime, pythonBin, scriptPath, cacheAddr, workerID string, envFiles []string, envVars map[string]string, startTimeout time.Duration, logger *zap.Logger) (*PythonWorker, error) <span class="cov5" title="9">{
+func NewPythonWorker(iface, app, workingDir, venv, lifespan, pyRuntime, pythonBin, scriptPath, cacheAddr, workerID string, envFiles []string, envVars map[string]string) (*PythonWorker, error) <span class="cov5" title="9">{
         var socket *os.File
         var sockDir string
         var err error
@@ -2213,24 +2150,22 @@ func NewPythonWorker(iface, app, workingDir, venv, lifespan, pyRuntime, pythonBi
         }</span>
 
         <span class="cov5" title="9">w := &amp;PythonWorker{
-                Interface:    iface,
-                App:          app,
-                WorkingDir:   workingDir,
-                Venv:         venv,
-                Lifespan:     lifespan,
-                Runtime:      pyRuntime,
-                PythonBin:    pythonBin,
-                Socket:       socket,
-                SockDir:      sockDir,
-                ScriptPath:   scriptPath,
-                DialNet:      dialNet,
-                DialAddr:     dialAddr,
-                CacheAddr:    cacheAddr,
-                WorkerID:     workerID,
-                EnvFiles:     cloneEnvFiles(envFiles),
-                EnvVars:      cloneEnvVars(envVars),
-                StartTimeout: startTimeout,
-                logger:       logger,
+                Interface:  iface,
+                App:        app,
+                WorkingDir: workingDir,
+                Venv:       venv,
+                Lifespan:   lifespan,
+                Runtime:    pyRuntime,
+                PythonBin:  pythonBin,
+                Socket:     socket,
+                SockDir:    sockDir,
+                ScriptPath: scriptPath,
+                DialNet:    dialNet,
+                DialAddr:   dialAddr,
+                CacheAddr:  cacheAddr,
+                WorkerID:   workerID,
+                EnvFiles:   cloneEnvFiles(envFiles),
+                EnvVars:    cloneEnvVars(envVars),
         }
         err = w.Start()
         return w, err</span>
@@ -2291,138 +2226,50 @@ func (w *PythonWorker) Start() error <span class="cov5" title="9">{
         if err := w.Cmd.Start(); err != nil </span><span class="cov1" title="1">{
                 return err
         }</span>
-        <span class="cov5" title="8">w.cmdWaitCh = make(chan error, 1)
-        go func() </span><span class="cov5" title="8">{
-                w.cmdWaitCh &lt;- w.Cmd.Wait()
-        }</span>()
-
-        <span class="cov5" title="8">timeout := effectiveStartTimeout(w.StartTimeout)
-        if runtime.GOOS == "windows" </span><span class="cov0" title="0">{
-                port, err := waitForPortFile(w.Socket.Name(), timeout, w.cmdWaitCh, w.logger)
+        <span class="cov5" title="8">if runtime.GOOS == "windows" </span><span class="cov0" title="0">{
+                port, err := waitForPortFile(w.Socket.Name(), 10*time.Second)
                 if err != nil </span><span class="cov0" title="0">{
-                        w.reapWorkerAfterStartFailure(err)
+                        _ = w.Cmd.Process.Kill()
+                        _ = w.Cmd.Wait()
                         return fmt.Errorf("waiting for Python worker port file: %w", err)
                 }</span>
                 <span class="cov0" title="0">w.DialAddr = "127.0.0.1:" + strconv.Itoa(port)</span>
-        } else<span class="cov5" title="8"> if err := waitForUnixSocket(w.Socket.Name(), timeout, w.cmdWaitCh, w.logger); err != nil </span><span class="cov0" title="0">{
-                w.reapWorkerAfterStartFailure(err)
+        } else<span class="cov5" title="8"> if err := waitForUnixSocket(w.Socket.Name(), 10*time.Second); err != nil </span><span class="cov0" title="0">{
+                _ = w.Cmd.Process.Kill()
+                _ = w.Cmd.Wait()
                 return fmt.Errorf("waiting for Python worker socket: %w", err)
         }</span>
         <span class="cov5" title="8">return nil</span>
 }
 
-// reapWorkerAfterStartFailure ensures the worker process is reaped exactly once
-// after a failed readiness wait.
-func (w *PythonWorker) reapWorkerAfterStartFailure(err error) <span class="cov0" title="0">{
-        if w.cmdReaped </span><span class="cov0" title="0">{
-                return
-        }</span>
-        <span class="cov0" title="0">if errors.Is(err, errWorkerExited) </span><span class="cov0" title="0">{
-                // cmdWaitCh was already consumed by the readiness wait.
-                w.cmdReaped = true
-                return
-        }</span>
-        <span class="cov0" title="0">if w.Cmd != nil &amp;&amp; w.Cmd.Process != nil </span><span class="cov0" title="0">{
-                _ = w.Cmd.Process.Kill()
-        }</span>
-        <span class="cov0" title="0">if w.cmdWaitCh != nil </span><span class="cov0" title="0">{
-                &lt;-w.cmdWaitCh
-        }</span>
-        <span class="cov0" title="0">w.cmdReaped = true</span>
-}
-
-// maybeWarnSlowStart logs once when the app is still loading past startTimeoutWarnAfter
-// and the configured timeout allows waiting longer than that.
-func maybeWarnSlowStart(logger *zap.Logger, warned *bool, start time.Time, timeout time.Duration, path, kind string) <span class="cov8" title="28">{
-        if *warned || logger == nil </span><span class="cov6" title="16">{
-                return
-        }</span>
-        <span class="cov6" title="12">hasDeadline := timeout &gt;= 0
-        if hasDeadline &amp;&amp; timeout &lt;= startTimeoutWarnAfter </span><span class="cov5" title="10">{
-                return
-        }</span>
-        <span class="cov2" title="2">if time.Since(start) &lt; startTimeoutWarnAfter </span><span class="cov1" title="1">{
-                return
-        }</span>
-        <span class="cov1" title="1">logger.Warn("Python app is taking a long time to load; still waiting for worker to become ready",
-                zap.String(kind, path),
-                zap.Duration("waited", time.Since(start)),
-        )
-        *warned = true</span>
-}
-
-func checkWorkerExited(exited &lt;-chan error, path, kind string) error <span class="cov9" title="44">{
-        if exited == nil </span><span class="cov7" title="19">{
-                return nil
-        }</span>
-        <span class="cov7" title="25">select </span>{
-        case err := &lt;-exited:<span class="cov1" title="1">
-                if err != nil </span><span class="cov1" title="1">{
-                        return fmt.Errorf("%w (%s %s): %w", errWorkerExited, kind, path, err)
-                }</span>
-                <span class="cov0" title="0">return fmt.Errorf("%w (%s %s)", errWorkerExited, kind, path)</span>
-        default:<span class="cov7" title="24">
-                return nil</span>
-        }
-}
-
 // waitForPortFile polls the given file path until it contains a valid port number.
-// timeout &lt; 0 means wait indefinitely. exited, if non-nil, fails fast when the
-// worker process exits. logger may be nil.
-func waitForPortFile(path string, timeout time.Duration, exited &lt;-chan error, logger *zap.Logger) (int, error) <span class="cov3" title="4">{
-        start := time.Now()
-        var deadline time.Time
-        hasDeadline := timeout &gt;= 0
-        if hasDeadline </span><span class="cov3" title="4">{
-                deadline = start.Add(timeout)
-        }</span>
-        <span class="cov3" title="4">warned := false
-        for </span><span class="cov5" title="10">{
-                if err := checkWorkerExited(exited, path, "port file"); err != nil </span><span class="cov0" title="0">{
-                        return 0, err
-                }</span>
-                <span class="cov5" title="10">data, err := os.ReadFile(path)
-                if err == nil &amp;&amp; len(data) &gt; 0 </span><span class="cov4" title="6">{
+func waitForPortFile(path string, timeout time.Duration) (int, error) <span class="cov4" title="4">{
+        deadline := time.Now().Add(timeout)
+        for time.Now().Before(deadline) </span><span class="cov5" title="8">{
+                data, err := os.ReadFile(path)
+                if err == nil &amp;&amp; len(data) &gt; 0 </span><span class="cov4" title="5">{
                         port, err := strconv.Atoi(strings.TrimSpace(string(data)))
                         if err == nil &amp;&amp; port &gt; 0 &amp;&amp; port &lt; 65536 </span><span class="cov2" title="2">{
                                 return port, nil
                         }</span>
                 }
-                <span class="cov5" title="8">if hasDeadline &amp;&amp; !time.Now().Before(deadline) </span><span class="cov2" title="2">{
-                        return 0, fmt.Errorf("port file %s not ready within %v", path, timeout)
-                }</span>
-                <span class="cov4" title="6">maybeWarnSlowStart(logger, &amp;warned, start, timeout, path, "port_file")
-                time.Sleep(50 * time.Millisecond)</span>
+                <span class="cov4" title="6">time.Sleep(50 * time.Millisecond)</span>
         }
+        <span class="cov2" title="2">return 0, fmt.Errorf("port file %s not ready within %v", path, timeout)</span>
 }
 
-// waitForUnixSocket polls until a unix socket at path accepts connections.
-// timeout &lt; 0 means wait indefinitely. exited, if non-nil, fails fast when the
-// worker process exits. logger may be nil.
-func waitForUnixSocket(path string, timeout time.Duration, exited &lt;-chan error, logger *zap.Logger) error <span class="cov6" title="12">{
-        start := time.Now()
-        var deadline time.Time
-        hasDeadline := timeout &gt;= 0
-        if hasDeadline </span><span class="cov6" title="12">{
-                deadline = start.Add(timeout)
-        }</span>
-        <span class="cov6" title="12">warned := false
+func waitForUnixSocket(path string, timeout time.Duration) error <span class="cov6" title="10">{
+        deadline := time.Now().Add(timeout)
         var dialer net.Dialer
-        for </span><span class="cov8" title="34">{
-                if err := checkWorkerExited(exited, path, "unix socket"); err != nil </span><span class="cov1" title="1">{
-                        return err
-                }</span>
-                <span class="cov8" title="33">conn, err := dialer.DialContext(context.Background(), "unix", path)
+        for time.Now().Before(deadline) </span><span class="cov8" title="27">{
+                conn, err := dialer.DialContext(context.Background(), "unix", path)
                 if err == nil </span><span class="cov5" title="9">{
                         conn.Close()
                         return nil
                 }</span>
-                <span class="cov7" title="24">if hasDeadline &amp;&amp; !time.Now().Before(deadline) </span><span class="cov2" title="2">{
-                        return fmt.Errorf("unix socket %s not ready within %v", path, timeout)
-                }</span>
-                <span class="cov7" title="22">maybeWarnSlowStart(logger, &amp;warned, start, timeout, path, "socket")
-                time.Sleep(50 * time.Millisecond)</span>
+                <span class="cov7" title="18">time.Sleep(50 * time.Millisecond)</span>
         }
+        <span class="cov1" title="1">return fmt.Errorf("unix socket %s not ready within %v", path, timeout)</span>
 }
 
 // dialWithRetry attempts to establish a connection with retry logic
@@ -2441,12 +2288,12 @@ func (w *PythonWorker) dialWithRetry(ctx context.Context) (net.Conn, error) <spa
                         return nil, fmt.Errorf("failed to connect after %d attempts: %w", maxRetries, err)
                 }</span>
 
-                <span class="cov3" title="4">delay := baseDelay * time.Duration(1&lt;&lt;attempt)
+                <span class="cov4" title="4">delay := baseDelay * time.Duration(1&lt;&lt;attempt)
 
                 select </span>{
                 case &lt;-ctx.Done():<span class="cov0" title="0">
                         return nil, ctx.Err()</span>
-                case &lt;-time.After(delay):<span class="cov3" title="4"></span>
+                case &lt;-time.After(delay):<span class="cov4" title="4"></span>
                 }
         }
 
@@ -2457,7 +2304,7 @@ func (w *PythonWorker) Cleanup() error <span class="cov5" title="8">{
         if w.Transport != nil </span><span class="cov5" title="8">{
                 w.Transport.CloseIdleConnections()
         }</span>
-        <span class="cov5" title="8">if w.Cmd != nil &amp;&amp; w.Cmd.Process != nil &amp;&amp; !w.cmdReaped </span><span class="cov5" title="7">{
+        <span class="cov5" title="8">if w.Cmd != nil &amp;&amp; w.Cmd.Process != nil </span><span class="cov5" title="7">{
                 // On Windows, Signal(SIGTERM) is not supported; only Kill works.
                 // Send SIGTERM on Unix for graceful shutdown (ASGI lifespan), Kill on Windows.
                 if runtime.GOOS == "windows" </span><span class="cov0" title="0">{
@@ -2465,29 +2312,19 @@ func (w *PythonWorker) Cleanup() error <span class="cov5" title="8">{
                 }</span> else<span class="cov5" title="7"> {
                         _ = w.Cmd.Process.Signal(syscall.SIGTERM)
                 }</span>
-                <span class="cov5" title="7">if w.cmdWaitCh != nil </span><span class="cov5" title="7">{
-                        select </span>{
-                        case &lt;-w.cmdWaitCh:<span class="cov5" title="7">
-                                w.cmdReaped = true</span>
-                        case &lt;-time.After(5 * time.Second):<span class="cov0" title="0">
-                                _ = w.Cmd.Process.Kill()
-                                &lt;-w.cmdWaitCh
-                                w.cmdReaped = true</span>
-                        }
-                } else<span class="cov0" title="0"> {
-                        done := make(chan error, 1)
-                        go func() </span><span class="cov0" title="0">{
-                                _, err := w.Cmd.Process.Wait()
-                                done &lt;- err
-                        }</span>()
-                        <span class="cov0" title="0">select </span>{
-                        case &lt;-done:<span class="cov0" title="0">
-                                w.cmdReaped = true</span>
-                        case &lt;-time.After(5 * time.Second):<span class="cov0" title="0">
-                                _ = w.Cmd.Process.Kill()
-                                &lt;-done
-                                w.cmdReaped = true</span>
-                        }
+                <span class="cov5" title="7">done := make(chan error, 1)
+                go func() </span><span class="cov5" title="7">{
+                        _, err := w.Cmd.Process.Wait()
+                        done &lt;- err
+                }</span>()
+                <span class="cov5" title="7">select </span>{
+                case err := &lt;-done:<span class="cov5" title="7">
+                        if err != nil </span><span class="cov0" title="0">{
+                                return err
+                        }</span>
+                case &lt;-time.After(5 * time.Second):<span class="cov0" title="0">
+                        _ = w.Cmd.Process.Kill()
+                        &lt;-done</span>
                 }
         }
         <span class="cov5" title="8">if w.Socket != nil </span><span class="cov5" title="8">{
@@ -2512,7 +2349,7 @@ type PythonWorkerGroup struct {
         ScriptPath string // path to worker_main.py inside BundleDir
 }
 
-func NewPythonWorkerGroup(iface, app, workingDir, venv, lifespan, runtime string, count int, pythonBin, cacheAddr string, envFiles []string, envVars map[string]string, startTimeout time.Duration, logger *zap.Logger) (*PythonWorkerGroup, error) <span class="cov5" title="9">{
+func NewPythonWorkerGroup(iface, app, workingDir, venv, lifespan, runtime string, count int, pythonBin, cacheAddr string, envFiles []string, envVars map[string]string) (*PythonWorkerGroup, error) <span class="cov5" title="9">{
         scriptPath, bundleDir, err := writeCaddysnakePyBundle()
         if err != nil </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("failed to write worker bundle: %w", err)
@@ -2521,7 +2358,7 @@ func NewPythonWorkerGroup(iface, app, workingDir, venv, lifespan, runtime string
         <span class="cov5" title="9">errs := make([]error, count)
         workers := make([]*PythonWorker, count)
         for i := 0; i &lt; count; i++ </span><span class="cov5" title="9">{
-                workers[i], errs[i] = NewPythonWorker(iface, app, workingDir, venv, lifespan, runtime, pythonBin, scriptPath, cacheAddr, strconv.Itoa(i), envFiles, envVars, startTimeout, logger)
+                workers[i], errs[i] = NewPythonWorker(iface, app, workingDir, venv, lifespan, runtime, pythonBin, scriptPath, cacheAddr, strconv.Itoa(i), envFiles, envVars)
         }</span>
         <span class="cov5" title="9">wg := &amp;PythonWorkerGroup{
                 Workers:    workers,
@@ -2529,14 +2366,12 @@ func NewPythonWorkerGroup(iface, app, workingDir, venv, lifespan, runtime string
                 ScriptPath: scriptPath,
         }
         if err := errors.Join(errs...); err != nil </span><span class="cov1" title="1">{
-                // Prefer the start/readiness error; discard cleanup noise (e.g. ECHILD).
-                _ = wg.Cleanup()
-                return nil, err
+                return nil, errors.Join(wg.Cleanup(), err)
         }</span>
         <span class="cov5" title="8">return wg, nil</span>
 }
 
-func (wg *PythonWorkerGroup) Cleanup() error <span class="cov5" title="10">{
+func (wg *PythonWorkerGroup) Cleanup() error <span class="cov6" title="10">{
         if wg == nil </span><span class="cov1" title="1">{
                 return nil
         }</span>
@@ -2559,7 +2394,6 @@ func (wg *PythonWorkerGroup) HandleRequest(rw http.ResponseWriter, req *http.Req
 }</span>
 
 func init() <span class="cov1" title="1">{
-        applyStartTimeoutWarnAfterEnv()
         caddy.RegisterModule(CaddySnake{})
         httpcaddyfile.RegisterHandlerDirective("python", parsePythonDirective)
         httpcaddyfile.RegisterDirectiveOrder("python", httpcaddyfile.Before, "route")
@@ -2568,18 +2402,12 @@ func init() <span class="cov1" title="1">{
                 Usage: "--server-type wsgi|asgi|esgi --app &lt;module&gt; " +
                         "[--domain &lt;example.com&gt;] [--listen &lt;addr&gt;] [--workers &lt;count&gt;] " +
                         "[--python-path &lt;path&gt;] [--working-dir &lt;path&gt;] [--venv &lt;path&gt;] " +
-                        "[--env-file &lt;path&gt;] [--env-var NAME=VALUE] " +
-                        "[--start-timeout &lt;duration|-1&gt;] " +
                         "[--static-path &lt;path&gt;] [--static-route &lt;route&gt;] " +
-                        "[--runtime &lt;name&gt;] [--lifespan on|off] " +
+                        "[--runtime &lt;name&gt;] " +
                         "[--debug] [--access-logs] [--autoreload]",
                 Short: "Spins up a Python server",
                 Long: `
-A Python WSGI, ASGI, or ESGI server designed for apps and frameworks.
-
-Python-block options mirror the Caddyfile python directive (workers, venv,
-working_dir, env_file, env_var, start_timeout, runtime, lifespan, autoreload,
-python_path). CLI-only flags cover listen address, HTTPS domain, and static files.
+A Python WSGI or ASGI server designed for apps and frameworks.
 
 You can specify a custom socket address using the '--listen' option. You can also specify the number of workers to spawn.
 
@@ -2595,9 +2423,6 @@ Ensure DNS A/AAAA records are correctly set up if using a public domain for secu
                         cmd.Flags().String("python-path", "", "Path to the Python interpreter")
                         cmd.Flags().String("working-dir", "", "Working directory for the Python app")
                         cmd.Flags().String("venv", "", "Path to a Python virtual environment to use")
-                        cmd.Flags().StringSlice("env-file", nil, "Dotenv file loaded into worker env (repeatable; later files override)")
-                        cmd.Flags().StringSlice("env-var", nil, "Inline worker env var as NAME=VALUE (repeatable; overrides env-file)")
-                        cmd.Flags().String("start-timeout", "", "Wait for worker readiness (default: 120s; -1 = indefinite)")
                         cmd.Flags().String("static-path", "", "Path to a static directory to serve: path/to/static")
                         cmd.Flags().String("static-route", "/static", "Route to serve the static directory: /static")
                         cmd.Flags().Bool("debug", false, "Enable debug logs")
@@ -2629,21 +2454,8 @@ func pythonServer(fs caddycmd.Flags) (int, error) <span class="cov0" title="0">{
         venv := fs.String("venv")
         lifespan := fs.String("lifespan")
         runtimeFlag := fs.String("runtime")
-        startTimeout := fs.String("start-timeout")
-        envFiles, err := fs.GetStringSlice("env-file")
-        if err != nil </span><span class="cov0" title="0">{
-                return caddy.ExitCodeFailedStartup, err
-        }</span>
-        <span class="cov0" title="0">envVarFlags, err := fs.GetStringSlice("env-var")
-        if err != nil </span><span class="cov0" title="0">{
-                return caddy.ExitCodeFailedStartup, err
-        }</span>
-        <span class="cov0" title="0">envVars, err := parseCLIEnvVars(envVarFlags)
-        if err != nil </span><span class="cov0" title="0">{
-                return caddy.ExitCodeFailedStartup, err
-        }</span>
 
-        <span class="cov0" title="0">if serverType == "" </span><span class="cov0" title="0">{
+        if serverType == "" </span><span class="cov0" title="0">{
                 return caddy.ExitCodeFailedStartup, errors.New("--server-type is required")
         }</span>
         <span class="cov0" title="0">if serverType != "wsgi" &amp;&amp; serverType != "asgi" &amp;&amp; serverType != "esgi" </span><span class="cov0" title="0">{
@@ -2691,9 +2503,6 @@ func pythonServer(fs caddycmd.Flags) (int, error) <span class="cov0" title="0">{
         <span class="cov0" title="0">pythonHandler.WorkingDir = workingDir
         pythonHandler.Lifespan = lifespan
         pythonHandler.Runtime = runtimeFlag
-        pythonHandler.StartTimeout = startTimeout
-        pythonHandler.EnvFiles = cloneEnvFiles(envFiles)
-        pythonHandler.EnvVars = envVars
 
         if err := pythonHandler.Validate(); err != nil </span><span class="cov0" title="0">{
                 return caddy.ExitCodeFailedStartup, err
@@ -2815,11 +2624,11 @@ func pythonServer(fs caddycmd.Flags) (int, error) <span class="cov0" title="0">{
 }
 
 // findSitePackagesInVenv searches for the site-packages directory in a given venv.
-func findSitePackagesInVenv(venvPath string) (string, error) <span class="cov3" title="4">{
+func findSitePackagesInVenv(venvPath string) (string, error) <span class="cov4" title="4">{
         var sitePackagesPath string
         if runtime.GOOS == "windows" </span><span class="cov0" title="0">{
                 sitePackagesPath = filepath.Join(venvPath, "Lib\\site-packages")
-        }</span> else<span class="cov3" title="4"> {
+        }</span> else<span class="cov4" title="4"> {
                 libPath := filepath.Join(venvPath, "lib")
                 pythonDir, err := findPythonDirectory(libPath)
                 if err != nil </span><span class="cov1" title="1">{
@@ -2860,7 +2669,7 @@ func findWorkingDirectory(workingDir string) (string, error) <span class="cov3" 
 }
 
 // findPythonDirectory searches for a directory that matches "python3.*" inside the given libPath.
-func findPythonDirectory(libPath string) (string, error) <span class="cov5" title="10">{
+func findPythonDirectory(libPath string) (string, error) <span class="cov6" title="10">{
         entries, err := os.ReadDir(libPath)
         if err != nil </span><span class="cov2" title="2">{
                 return "", fmt.Errorf("unable to read venv lib directory: %w", err)
@@ -3309,14 +3118,14 @@ import (
 
 var validEnvVarName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-func validateEnvVarName(name string) error <span class="cov4" title="11">{
+func validateEnvVarName(name string) error <span class="cov3" title="8">{
         if !validEnvVarName.MatchString(name) </span><span class="cov1" title="1">{
                 return fmt.Errorf("must match [A-Za-z_][A-Za-z0-9_]*")
         }</span>
-        <span class="cov4" title="10">if name == "PYTHONUNBUFFERED" || strings.HasPrefix(name, "CADDYSNAKE_") </span><span class="cov3" title="5">{
+        <span class="cov3" title="7">if name == "PYTHONUNBUFFERED" || strings.HasPrefix(name, "CADDYSNAKE_") </span><span class="cov2" title="4">{
                 return fmt.Errorf("reserved environment variable name")
         }</span>
-        <span class="cov3" title="5">return nil</span>
+        <span class="cov2" title="3">return nil</span>
 }
 
 func validateEnvVars(envVars map[string]string) error <span class="cov3" title="7">{
