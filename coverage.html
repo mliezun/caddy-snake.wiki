@@ -59,9 +59,9 @@
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cache_server.go (72.7%)</option>
 				
-				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (69.8%)</option>
+				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (69.6%)</option>
 				
-				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (55.1%)</option>
+				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (55.4%)</option>
 				
 				<option value="file4">github.com/mliezun/caddy-snake/env_file.go (77.9%)</option>
 				
@@ -2218,10 +2218,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="5">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov3" title="4">{
+        if b == nil </span><span class="cov4" title="5">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov1" title="1">return *b.(*[]byte)</span>
+        <span class="cov0" title="0">return *b.(*[]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="5">{
@@ -2352,12 +2352,12 @@ func (w *PythonWorker) Start() error <span class="cov5" title="9">{
 
 // maybeWarnSlowStart logs once when the app is still loading past startTimeoutWarnAfter
 // and the configured timeout allows waiting longer than that.
-func maybeWarnSlowStart(logger *zap.Logger, warned *bool, start time.Time, timeout time.Duration, path, kind string) <span class="cov7" title="28">{
+func maybeWarnSlowStart(logger *zap.Logger, warned *bool, start time.Time, timeout time.Duration, path, kind string) <span class="cov8" title="30">{
         if *warned || logger == nil </span><span class="cov6" title="16">{
                 return
         }</span>
-        <span class="cov6" title="12">hasDeadline := timeout &gt;= 0
-        if hasDeadline &amp;&amp; timeout &lt;= startTimeoutWarnAfter </span><span class="cov5" title="10">{
+        <span class="cov6" title="14">hasDeadline := timeout &gt;= 0
+        if hasDeadline &amp;&amp; timeout &lt;= startTimeoutWarnAfter </span><span class="cov6" title="12">{
                 return
         }</span>
         <span class="cov2" title="2">if time.Since(start) &lt; startTimeoutWarnAfter </span><span class="cov1" title="1">{
@@ -2370,17 +2370,17 @@ func maybeWarnSlowStart(logger *zap.Logger, warned *bool, start time.Time, timeo
         *warned = true</span>
 }
 
-func checkWorkerExited(exited &lt;-chan error, path, kind string) error <span class="cov8" title="44">{
+func checkWorkerExited(exited &lt;-chan error, path, kind string) error <span class="cov9" title="46">{
         if exited == nil </span><span class="cov7" title="19">{
                 return nil
         }</span>
-        <span class="cov7" title="25">select </span>{
+        <span class="cov7" title="27">select </span>{
         case err := &lt;-exited:<span class="cov1" title="1">
                 if err != nil </span><span class="cov1" title="1">{
                         return fmt.Errorf("%w (%s %s): %w", errWorkerExited, kind, path, err)
                 }</span>
                 <span class="cov0" title="0">return fmt.Errorf("%w (%s %s)", errWorkerExited, kind, path)</span>
-        default:<span class="cov7" title="24">
+        default:<span class="cov7" title="26">
                 return nil</span>
         }
 }
@@ -2427,19 +2427,19 @@ func waitForUnixSocket(path string, timeout time.Duration, exited &lt;-chan erro
         }</span>
         <span class="cov6" title="12">warned := false
         var dialer net.Dialer
-        for </span><span class="cov8" title="34">{
+        for </span><span class="cov8" title="36">{
                 if err := checkWorkerExited(exited, path, "unix socket"); err != nil </span><span class="cov1" title="1">{
                         return err
                 }</span>
-                <span class="cov8" title="33">conn, err := dialer.DialContext(context.Background(), "unix", path)
+                <span class="cov8" title="35">conn, err := dialer.DialContext(context.Background(), "unix", path)
                 if err == nil </span><span class="cov5" title="9">{
                         conn.Close()
                         return nil
                 }</span>
-                <span class="cov7" title="24">if hasDeadline &amp;&amp; !time.Now().Before(deadline) </span><span class="cov2" title="2">{
+                <span class="cov7" title="26">if hasDeadline &amp;&amp; !time.Now().Before(deadline) </span><span class="cov2" title="2">{
                         return fmt.Errorf("unix socket %s not ready within %v", path, timeout)
                 }</span>
-                <span class="cov7" title="22">maybeWarnSlowStart(logger, &amp;warned, start, timeout, path, "socket")
+                <span class="cov7" title="24">maybeWarnSlowStart(logger, &amp;warned, start, timeout, path, "socket")
                 time.Sleep(50 * time.Millisecond)</span>
         }
 }
@@ -2882,7 +2882,7 @@ func parseDynamicAppIdleTTL() time.Duration <span class="cov4" title="20">{
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
 func hasDotDotSegment(path string) bool <span class="cov7" title="145">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="1619">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="1617">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="298">{
                 if seg == ".." </span><span class="cov2" title="5">{
@@ -3259,11 +3259,11 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
 // requests are never evicted here. Caller holds d.mu.
 func (d *DynamicApp) makeRoomLocked(excludeKey string, now time.Time) []AppServer <span class="cov5" title="28">{
         var evicted []AppServer
-        for key, used := range d.lastUsed </span><span class="cov5" title="37">{
+        for key, used := range d.lastUsed </span><span class="cov5" title="39">{
                 if key == excludeKey || d.inUse[key] &gt; 0 </span><span class="cov0" title="0">{
                         continue</span>
                 }
-                <span class="cov5" title="37">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
+                <span class="cov5" title="39">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
                         if app := d.removeAppLocked(key); app != nil </span><span class="cov1" title="1">{
                                 evicted = append(evicted, app)
                         }</span>
@@ -3324,14 +3324,14 @@ func (d *DynamicApp) releaseApp(key string) <span class="cov5" title="52">{
         d.mu.Lock()
         defer d.mu.Unlock()
         n := d.inUse[key]
-        if n &lt;= 1 </span><span class="cov5" title="52">{
+        if n &lt;= 1 </span><span class="cov5" title="51">{
                 delete(d.inUse, key)
-                if _, ok := d.apps[key]; ok </span><span class="cov5" title="52">{
+                if _, ok := d.apps[key]; ok </span><span class="cov5" title="51">{
                         d.lastUsed[key] = d.now()
                 }</span>
-                <span class="cov5" title="52">return</span>
+                <span class="cov5" title="51">return</span>
         }
-        <span class="cov0" title="0">d.inUse[key] = n - 1</span>
+        <span class="cov1" title="1">d.inUse[key] = n - 1</span>
 }
 
 func (d *DynamicApp) untrackKeyLocked(absDir, key string) <span class="cov0" title="0">{
@@ -3596,7 +3596,7 @@ func validateEnvVarName(name string) error <span class="cov5" title="24">{
         if !validEnvVarName.MatchString(name) </span><span class="cov1" title="1">{
                 return fmt.Errorf("must match [A-Za-z_][A-Za-z0-9_]*")
         }</span>
-        <span class="cov5" title="23">if name == "PYTHONUNBUFFERED" || strings.HasPrefix(name, "CADDYSNAKE_") </span><span class="cov3" title="6">{
+        <span class="cov4" title="23">if name == "PYTHONUNBUFFERED" || strings.HasPrefix(name, "CADDYSNAKE_") </span><span class="cov3" title="6">{
                 return fmt.Errorf("reserved environment variable name")
         }</span>
         <span class="cov4" title="17">if _, bad := dangerousEnvVarNames[name]; bad </span><span class="cov2" title="4">{
@@ -3791,22 +3791,22 @@ func loadEnvFiles(workingDir string, paths []string) (map[string]string, error) 
 
 func parseEnvSlice(base []string) map[string]string <span class="cov4" title="15">{
         m := make(map[string]string, len(base))
-        for _, entry := range base </span><span class="cov9" title="1061">{
+        for _, entry := range base </span><span class="cov9" title="1171">{
                 key, value, ok := strings.Cut(entry, "=")
                 if !ok </span><span class="cov0" title="0">{
                         continue</span>
                 }
-                <span class="cov9" title="1061">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
+                <span class="cov9" title="1171">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
                         key = key[:idx]
                 }</span>
-                <span class="cov9" title="1061">m[key] = value</span>
+                <span class="cov9" title="1171">m[key] = value</span>
         }
         <span class="cov4" title="15">return m</span>
 }
 
 func envMapToSlice(m map[string]string) []string <span class="cov4" title="12">{
         out := make([]string, 0, len(m))
-        for k, v := range m </span><span class="cov10" title="1094">{
+        for k, v := range m </span><span class="cov10" title="1204">{
                 out = append(out, k+"="+v)
         }</span>
         <span class="cov4" title="12">return out</span>
