@@ -55,25 +55,19 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (85.7%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (81.8%)</option>
 				
-				<option value="file1">github.com/mliezun/caddy-snake/cache_server.go (72.6%)</option>
+				<option value="file1">github.com/mliezun/caddy-snake/cache_server.go (73.0%)</option>
 				
-				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (67.6%)</option>
+				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (64.6%)</option>
 				
-				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (48.6%)</option>
+				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (54.7%)</option>
 				
 				<option value="file4">github.com/mliezun/caddy-snake/env_file.go (77.9%)</option>
 				
-				<option value="file5">github.com/mliezun/caddy-snake/isolation.go (87.9%)</option>
+				<option value="file5">github.com/mliezun/caddy-snake/proc_linux.go (100.0%)</option>
 				
-				<option value="file6">github.com/mliezun/caddy-snake/isolation_docker.go (35.3%)</option>
-				
-				<option value="file7">github.com/mliezun/caddy-snake/isolation_process.go (63.5%)</option>
-				
-				<option value="file8">github.com/mliezun/caddy-snake/proc_linux.go (100.0%)</option>
-				
-				<option value="file9">github.com/mliezun/caddy-snake/tls_permission_python_dir.go (81.0%)</option>
+				<option value="file6">github.com/mliezun/caddy-snake/tls_permission_python_dir.go (81.0%)</option>
 				
 				</select>
 			</div>
@@ -217,8 +211,8 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="6">{
 
         for </span><span class="cov10" title="8">{
                 select </span>{
-                case event, ok := &lt;-a.watcher.Events:<span class="cov7" title="4">
-                        if !ok </span><span class="cov4" title="2">{
+                case event, ok := &lt;-a.watcher.Events:<span class="cov4" title="2">
+                        if !ok </span><span class="cov0" title="0">{
                                 return
                         }</span>
                         <span class="cov4" title="2">if !isPythonFileEvent(event) </span><span class="cov0" title="0">{
@@ -235,16 +229,16 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="6">{
                         <span class="cov4" title="2">debounceTimer = time.AfterFunc(debounceDuration, func() </span><span class="cov1" title="1">{
                                 a.reload()
                         }</span>)
-                case err, ok := &lt;-a.watcher.Errors:<span class="cov1" title="1">
-                        if !ok </span><span class="cov1" title="1">{
+                case err, ok := &lt;-a.watcher.Errors:<span class="cov0" title="0">
+                        if !ok </span><span class="cov0" title="0">{
                                 return
                         }</span>
                         <span class="cov0" title="0">a.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-a.stopCh:<span class="cov5" title="3">
+                case &lt;-a.stopCh:<span class="cov8" title="6">
                         if debounceTimer != nil </span><span class="cov1" title="1">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov5" title="3">return</span>
+                        <span class="cov8" title="6">return</span>
                 }
         }
 }
@@ -321,6 +315,9 @@ func (e *errorApp) Cleanup() error <span class="cov7" title="4">{
 
 import (
         "bufio"
+        "crypto/rand"
+        "crypto/subtle"
+        "encoding/hex"
         "errors"
         "fmt"
         "io"
@@ -339,6 +336,7 @@ import (
 // Env vars passed to Python workers for cache access.
 const (
         EnvCaddysnakeCacheAddr           = "CADDYSNAKE_CACHE_ADDR"
+        EnvCaddysnakeCacheToken          = "CADDYSNAKE_CACHE_TOKEN"
         EnvCaddysnakeWorkerInterface     = "CADDYSNAKE_WORKER_INTERFACE"
         EnvCaddysnakeWorkerID            = "CADDYSNAKE_WORKER_ID"
         EnvCaddysnakeCacheTimeoutSeconds = "CADDYSNAKE_CACHE_TIMEOUT"
@@ -420,7 +418,7 @@ func (s *cacheStore) dropCond(key string) <span class="cov4" title="6">{
         delete(s.conds, key)
 }</span>
 
-func (s *cacheStore) broadcastKey(key string) <span class="cov7" title="32">{
+func (s *cacheStore) broadcastKey(key string) <span class="cov7" title="33">{
         if c := s.conds[key]; c != nil </span><span class="cov3" title="4">{
                 c.Broadcast()
         }</span>
@@ -449,31 +447,31 @@ func (s *cacheStore) entryLocked(k string, now time.Time) (*cacheEntry, bool) <s
         if e == nil </span><span class="cov4" title="9">{
                 return nil, false
         }</span>
-        <span class="cov8" title="52">if e.expired(now) </span><span class="cov1" title="1">{
+        <span class="cov7" title="52">if e.expired(now) </span><span class="cov1" title="1">{
                 s.deleteEntryLocked(k)
                 return nil, false
         }</span>
-        <span class="cov8" title="51">return e, true</span>
+        <span class="cov7" title="51">return e, true</span>
 }
 
-func (s *cacheStore) checkKeyLen(key []byte) error <span class="cov9" title="100">{
+func (s *cacheStore) checkKeyLen(key []byte) error <span class="cov9" title="101">{
         if len(key) == 0 || len(key) &gt; maxCacheKeyLen </span><span class="cov0" title="0">{
                 return fmt.Errorf("%w: key size", errCacheLimit)
         }</span>
-        <span class="cov9" title="100">return nil</span>
+        <span class="cov9" title="101">return nil</span>
 }
 
-func sanitizeErrMsg(msg string) string <span class="cov4" title="6">{
+func sanitizeErrMsg(msg string) string <span class="cov4" title="8">{
         msg = strings.ReplaceAll(msg, "\r", " ")
         msg = strings.ReplaceAll(msg, "\n", " ")
         return msg
 }</span>
 
-func (s *cacheStore) checkScalarVal(v []byte) error <span class="cov7" title="34">{
+func (s *cacheStore) checkScalarVal(v []byte) error <span class="cov7" title="35">{
         if len(v) &gt; maxCacheScalarLen </span><span class="cov0" title="0">{
                 return fmt.Errorf("%w: value size", errCacheLimit)
         }</span>
-        <span class="cov7" title="34">return nil</span>
+        <span class="cov7" title="35">return nil</span>
 }
 
 func (s *cacheStore) checkElem(v []byte) error <span class="cov6" title="26">{
@@ -483,15 +481,15 @@ func (s *cacheStore) checkElem(v []byte) error <span class="cov6" title="26">{
         <span class="cov6" title="26">return nil</span>
 }
 
-func (s *cacheStore) enforceKeysCap() error <span class="cov7" title="30">{
+func (s *cacheStore) enforceKeysCap() error <span class="cov7" title="31">{
         if len(s.data) &gt;= maxCacheKeys </span><span class="cov0" title="0">{
                 return fmt.Errorf("%w: too many keys", errCacheLimit)
         }</span>
-        <span class="cov7" title="30">return nil</span>
+        <span class="cov7" title="31">return nil</span>
 }
 
-func wallExpiry(ttlSec int64) *time.Time <span class="cov5" title="14">{
-        if ttlSec &lt;= 0 </span><span class="cov5" title="12">{
+func wallExpiry(ttlSec int64) *time.Time <span class="cov5" title="15">{
+        if ttlSec &lt;= 0 </span><span class="cov5" title="13">{
                 return nil
         }</span>
         <span class="cov2" title="2">t := time.Now().Add(time.Duration(ttlSec) * time.Second)
@@ -499,7 +497,7 @@ func wallExpiry(ttlSec int64) *time.Time <span class="cov5" title="14">{
 }
 
 // Set overwrites any prior value (scalar or list).
-func (s *cacheStore) Set(key, value []byte, ttlSec int64) error <span class="cov5" title="10">{
+func (s *cacheStore) Set(key, value []byte, ttlSec int64) error <span class="cov5" title="11">{
         now := time.Now()
         s.mu.Lock()
         defer s.mu.Unlock()
@@ -507,22 +505,22 @@ func (s *cacheStore) Set(key, value []byte, ttlSec int64) error <span class="cov
         if err := s.checkKeyLen(key); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov5" title="10">if err := s.checkScalarVal(value); err != nil </span><span class="cov0" title="0">{
+        <span class="cov5" title="11">if err := s.checkScalarVal(value); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
 
-        <span class="cov5" title="10">k := string(key)
+        <span class="cov5" title="11">k := string(key)
         if e := s.data[k]; e != nil &amp;&amp; e.expired(now) </span><span class="cov0" title="0">{
                 s.deleteEntryLocked(k)
                 e = nil
         }</span>
-        <span class="cov5" title="10">if _, ok := s.data[k]; !ok </span><span class="cov4" title="7">{
+        <span class="cov5" title="11">if _, ok := s.data[k]; !ok </span><span class="cov4" title="8">{
                 if err := s.enforceKeysCap(); err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
         }
 
-        <span class="cov5" title="10">exp := wallExpiry(ttlSec)
+        <span class="cov5" title="11">exp := wallExpiry(ttlSec)
         s.data[k] = &amp;cacheEntry{kind: entryScalar, scalar: append([]byte(nil), value...), expiry: exp}
         s.broadcastKey(k) // wake pops if type changed
         return nil</span>
@@ -686,7 +684,7 @@ func (s *cacheStore) Pop(key []byte, deadline *time.Time) ([]byte, bool) <span c
                         <span class="cov2" title="2">s.mu.Unlock()
                         return nil, false</span>
                 }
-                <span class="cov6" title="17">if e.kind == entryScalar || e.kind == entrySet </span><span class="cov2" title="2">{
+                <span class="cov5" title="17">if e.kind == entryScalar || e.kind == entrySet </span><span class="cov2" title="2">{
                         if timer != nil </span><span class="cov0" title="0">{
                                 timer.Stop()
                         }</span>
@@ -1029,18 +1027,18 @@ func checkPubSubName(channel []byte) error <span class="cov4" title="6">{
 
 // --- RESP ---
 
-func respWriteSimpleString(w *bufio.Writer, s string) error <span class="cov4" title="9">{
+func respWriteSimpleString(w *bufio.Writer, s string) error <span class="cov5" title="11">{
         if _, err := fmt.Fprintf(w, "+%s\r\n", s); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov4" title="9">return w.Flush()</span>
+        <span class="cov5" title="11">return w.Flush()</span>
 }
 
-func respWriteError(w *bufio.Writer, msg string) error <span class="cov4" title="6">{
+func respWriteError(w *bufio.Writer, msg string) error <span class="cov4" title="8">{
         if _, err := fmt.Fprintf(w, "-ERR %s\r\n", sanitizeErrMsg(msg)); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov4" title="6">return w.Flush()</span>
+        <span class="cov4" title="8">return w.Flush()</span>
 }
 
 func respWriteInt(w *bufio.Writer, n int64) error <span class="cov4" title="8">{
@@ -1099,83 +1097,93 @@ func respWriteArrayOfBulks(w *bufio.Writer, elems [][]byte) error <span class="c
         <span class="cov3" title="4">return w.Flush()</span>
 }
 
-func respReadLine(r *bufio.Reader) ([]byte, error) <span class="cov10" title="152">{
+func respReadLine(r *bufio.Reader) ([]byte, error) <span class="cov10" title="166">{
         line, err := r.ReadBytes('\n')
-        if err != nil </span><span class="cov5" title="14">{
+        if err != nil </span><span class="cov5" title="15">{
                 return nil, err
         }</span>
-        <span class="cov9" title="138">if len(line) &lt; 2 || line[len(line)-2] != '\r' </span><span class="cov0" title="0">{
+        <span class="cov9" title="151">if len(line) &lt; 2 || line[len(line)-2] != '\r' </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("invalid line ending")
         }</span>
-        <span class="cov9" title="138">if len(line)-2 &gt; maxRESPProtoLineBytes </span><span class="cov0" title="0">{
+        <span class="cov9" title="151">if len(line)-2 &gt; maxRESPProtoLineBytes </span><span class="cov0" title="0">{
                 return nil, errCacheLimit
         }</span>
-        <span class="cov9" title="138">return line[:len(line)-2], nil</span>
+        <span class="cov9" title="151">return line[:len(line)-2], nil</span>
 }
 
-func respReadBulk(r *bufio.Reader) ([]byte, error) <span class="cov9" title="100">{
+func respReadBulk(r *bufio.Reader) ([]byte, error) <span class="cov9" title="109">{
         line, err := respReadLine(r)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov9" title="100">if len(line) &lt; 1 || line[0] != '$' </span><span class="cov0" title="0">{
+        <span class="cov9" title="109">if len(line) &lt; 1 || line[0] != '$' </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("expected bulk")
         }</span>
-        <span class="cov9" title="100">n, err := strconv.Atoi(string(line[1:]))
+        <span class="cov9" title="109">n, err := strconv.Atoi(string(line[1:]))
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov9" title="100">if n == -1 </span><span class="cov0" title="0">{
+        <span class="cov9" title="109">if n == -1 </span><span class="cov0" title="0">{
                 return nil, nil // null bulk in request? treat as empty
         }</span>
-        <span class="cov9" title="100">if n &lt; 0 || n &gt; maxCacheScalarLen </span><span class="cov0" title="0">{
+        <span class="cov9" title="109">if n &lt; 0 || n &gt; maxCacheScalarLen </span><span class="cov0" title="0">{
                 return nil, errCacheLimit
         }</span>
-        <span class="cov9" title="100">buf := make([]byte, n+2)
+        <span class="cov9" title="109">buf := make([]byte, n+2)
         if _, err := io.ReadFull(r, buf); err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov9" title="100">if buf[n] != '\r' || buf[n+1] != '\n' </span><span class="cov0" title="0">{
+        <span class="cov9" title="109">if buf[n] != '\r' || buf[n+1] != '\n' </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("bulk trailer")
         }</span>
-        <span class="cov9" title="100">return buf[:n], nil</span>
+        <span class="cov9" title="109">return buf[:n], nil</span>
 }
 
-func respReadArray(r *bufio.Reader) ([][]byte, error) <span class="cov8" title="52">{
+func respReadArray(r *bufio.Reader) ([][]byte, error) <span class="cov8" title="57">{
         line, err := respReadLine(r)
-        if err != nil </span><span class="cov5" title="14">{
+        if err != nil </span><span class="cov5" title="15">{
                 return nil, err
         }</span>
-        <span class="cov7" title="38">if len(line) &lt; 1 || line[0] != '*' </span><span class="cov0" title="0">{
+        <span class="cov7" title="42">if len(line) &lt; 1 || line[0] != '*' </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("expected array")
         }</span>
-        <span class="cov7" title="38">n, err := strconv.Atoi(string(line[1:]))
+        <span class="cov7" title="42">n, err := strconv.Atoi(string(line[1:]))
         if err != nil || n &lt; 1 || n &gt; 32 </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("bad array len")
         }</span>
-        <span class="cov7" title="38">out := make([][]byte, n)
-        for i := 0; i &lt; n; i++ </span><span class="cov9" title="100">{
+        <span class="cov7" title="42">out := make([][]byte, n)
+        for i := 0; i &lt; n; i++ </span><span class="cov9" title="109">{
                 b, err := respReadBulk(r)
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
-                <span class="cov9" title="100">out[i] = b</span>
+                <span class="cov9" title="109">out[i] = b</span>
         }
-        <span class="cov7" title="38">return out, nil</span>
+        <span class="cov7" title="42">return out, nil</span>
 }
 
 // --- IPC server (Unix socket on unix-like OS; loopback TCP on Windows) ---
 
 type cacheServer struct {
-        store   *cacheStore
-        pubsub  *pubSub
-        ln      net.Listener
-        done    chan struct{}
-        closeMu sync.Mutex
-        closed  bool
+        store       *cacheStore
+        pubsub      *pubSub
+        ln          net.Listener
+        done        chan struct{}
+        closeMu     sync.Mutex
+        closed      bool
+        requireAuth bool
+        token       string
         // addr is CADDYSNAKE_CACHE_ADDR: "unix://" + filesystem path, or "127.0.0.1:&lt;port&gt;" on Windows.
         addr    string
         sockDir string // non-empty when using a Unix socket — removed on Close
+}
+
+func generateSecretToken() (string, error) <span class="cov5" title="10">{
+        b := make([]byte, 32)
+        if _, err := rand.Read(b); err != nil </span><span class="cov0" title="0">{
+                return "", err
+        }</span>
+        <span class="cov5" title="10">return hex.EncodeToString(b), nil</span>
 }
 
 func startCacheServer() (*cacheServer, error) <span class="cov6" title="22">{
@@ -1185,24 +1193,23 @@ func startCacheServer() (*cacheServer, error) <span class="cov6" title="22">{
         <span class="cov6" title="22">return startCacheServerUnixSocket()</span>
 }
 
-func startCacheServerForIsolation(isolation *IsolationConfig) (*cacheServer, error) <span class="cov4" title="9">{
-        if isolation != nil &amp;&amp; isolation.usesDocker() </span><span class="cov1" title="1">{
-                return startCacheServerTCPOnly()
-        }</span>
-        <span class="cov4" title="8">return startCacheServer()</span>
-}
-
 func startCacheServerTCPOnly() (*cacheServer, error) <span class="cov1" title="1">{
-        ln, err := net.Listen("tcp", "127.0.0.1:0")
+        token, err := generateSecretToken()
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov1" title="1">ln, err := net.Listen("tcp", "127.0.0.1:0")
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
         <span class="cov1" title="1">s := &amp;cacheServer{
-                store:  newCacheStore(),
-                pubsub: newPubSub(),
-                ln:     ln,
-                done:   make(chan struct{}),
-                addr:   ln.Addr().String(),
+                store:       newCacheStore(),
+                pubsub:      newPubSub(),
+                ln:          ln,
+                done:        make(chan struct{}),
+                addr:        ln.Addr().String(),
+                requireAuth: true,
+                token:       token,
         }
         go s.acceptLoop()
         return s, nil</span>
@@ -1243,7 +1250,10 @@ func startCacheServerUnixSocket() (*cacheServer, error) <span class="cov6" title
         return s, nil</span>
 }
 
-func (s *cacheServer) Addr() string <span class="cov6" title="28">{ return s.addr }</span>
+func (s *cacheServer) Addr() string <span class="cov6" title="30">{ return s.addr }</span>
+
+// Token returns the shared-secret for TCP cache clients, or empty when auth is not required.
+func (s *cacheServer) Token() string <span class="cov4" title="9">{ return s.token }</span>
 
 func (s *cacheServer) Close() error <span class="cov6" title="22">{
         s.closeMu.Lock()
@@ -1265,37 +1275,48 @@ func (s *cacheServer) Close() error <span class="cov6" title="22">{
 
 func (s *cacheServer) acceptLoop() <span class="cov6" title="23">{
         defer close(s.done)
-        for </span><span class="cov7" title="42">{
+        for </span><span class="cov7" title="45">{
                 conn, err := s.ln.Accept()
                 if err != nil </span><span class="cov6" title="22">{
                         return
                 }</span>
-                <span class="cov6" title="19">if tcp, ok := conn.(*net.TCPConn); ok </span><span class="cov0" title="0">{
+                <span class="cov6" title="22">if tcp, ok := conn.(*net.TCPConn); ok </span><span class="cov2" title="3">{
                         _ = tcp.SetNoDelay(true)
                 }</span>
-                <span class="cov6" title="19">go s.handleConn(conn)</span>
+                <span class="cov6" title="22">go s.handleConn(conn)</span>
         }
 }
 
-func (s *cacheServer) handleConn(conn net.Conn) <span class="cov6" title="19">{
+func (s *cacheServer) handleConn(conn net.Conn) <span class="cov6" title="22">{
         defer conn.Close()
         r := bufio.NewReader(conn)
         w := bufio.NewWriter(conn)
-        for </span><span class="cov8" title="52">{
+        authenticated := !s.requireAuth
+        for </span><span class="cov8" title="57">{
                 parts, err := respReadArray(r)
-                if err != nil </span><span class="cov5" title="14">{
-                        if errors.Is(err, io.EOF) </span><span class="cov5" title="14">{
+                if err != nil </span><span class="cov5" title="15">{
+                        if errors.Is(err, io.EOF) </span><span class="cov5" title="15">{
                                 return
                         }</span>
                         <span class="cov0" title="0">_ = respWriteError(w, err.Error())
                         return</span>
                 }
-                <span class="cov7" title="38">if len(parts) == 0 </span><span class="cov0" title="0">{
+                <span class="cov7" title="42">if len(parts) == 0 </span><span class="cov0" title="0">{
                         _ = respWriteError(w, "empty command")
                         return
                 }</span>
-                <span class="cov7" title="38">cmd := strings.ToUpper(string(parts[0]))
-                switch cmd </span>{
+                <span class="cov7" title="42">cmd := strings.ToUpper(string(parts[0]))
+                if !authenticated </span><span class="cov2" title="3">{
+                        if cmd != "CSAUTH" || len(parts) != 2 || subtle.ConstantTimeCompare(parts[1], []byte(s.token)) != 1 </span><span class="cov2" title="2">{
+                                _ = respWriteError(w, "NOAUTH Authentication required")
+                                return
+                        }</span>
+                        <span class="cov1" title="1">authenticated = true
+                        _ = respWriteSimpleString(w, "OK")
+                        _ = w.Flush()
+                        continue</span>
+                }
+                <span class="cov7" title="39">switch cmd </span>{
                 case "CSQUIT":<span class="cov1" title="1">
                         _ = respWriteSimpleString(w, "OK")
                         return</span>
@@ -1332,12 +1353,12 @@ func (s *cacheServer) handleConn(conn net.Conn) <span class="cov6" title="19">{
                         }</span>
                         <span class="cov1" title="1">n := s.store.Delete(parts[1])
                         _ = respWriteInt(w, int64(n))</span>
-                case "CSSET":<span class="cov2" title="3">
+                case "CSSET":<span class="cov3" title="4">
                         if len(parts) != 3 &amp;&amp; len(parts) != 4 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSSET")
                                 return
                         }</span>
-                        <span class="cov2" title="3">var ttl int64
+                        <span class="cov3" title="4">var ttl int64
                         if len(parts) == 4 &amp;&amp; len(parts[3]) &gt; 0 </span><span class="cov0" title="0">{
                                 t, err := strconv.ParseInt(string(parts[3]), 10, 64)
                                 if err != nil || t &lt; 0 </span><span class="cov0" title="0">{
@@ -1346,11 +1367,11 @@ func (s *cacheServer) handleConn(conn net.Conn) <span class="cov6" title="19">{
                                 }</span>
                                 <span class="cov0" title="0">ttl = t</span>
                         }
-                        <span class="cov2" title="3">if err := s.store.Set(parts[1], parts[2], ttl); err != nil </span><span class="cov0" title="0">{
+                        <span class="cov3" title="4">if err := s.store.Set(parts[1], parts[2], ttl); err != nil </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, err.Error())
                                 continue</span>
                         }
-                        <span class="cov2" title="3">_ = respWriteSimpleString(w, "OK")</span>
+                        <span class="cov3" title="4">_ = respWriteSimpleString(w, "OK")</span>
                 case "CSAPPEND":<span class="cov3" title="5">
                         if len(parts) != 3 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSAPPEND")
@@ -1540,12 +1561,14 @@ import (
         "net/http"
         "net/http/httputil"
         "os"
+        "os/exec"
         "path/filepath"
         "runtime"
         "strconv"
         "strings"
         "sync"
         "sync/atomic"
+        "syscall"
         "time"
 
         "github.com/caddyserver/caddy/v2"
@@ -1571,30 +1594,38 @@ var caddysnake_py string
 // Hop-internal headers: set only by the Go module after stripping client-supplied
 // values. The Python worker uses these for REMOTE_ADDR / ASGI client.
 const (
-        caddySnakeRemoteAddrHeader = "Caddy-Snake-Remote-Addr"
-        caddySnakeRemotePortHeader = "Caddy-Snake-Remote-Port"
+        caddySnakeRemoteAddrHeader  = "Caddy-Snake-Remote-Addr"
+        caddySnakeRemotePortHeader  = "Caddy-Snake-Remote-Port"
+        caddySnakeWorkerTokenHeader = "Caddy-Snake-Worker-Token"
         // maxPythonWorkers caps process spawn at provision / per dynamic key.
         maxPythonWorkers = 256
 )
+
+// EnvCaddysnakeWorkerToken is set on worker processes for inbound proxy authentication.
+const EnvCaddysnakeWorkerToken = "CADDYSNAKE_WORKER_TOKEN"
 
 // setPythonWorkerOutboundHeaders configures the outbound request to the Python
 // worker: target URL, standard X-Forwarded-* (preserve inbound X-Forwarded-For
 // chain, then append this hop per [httputil.ProxyRequest.SetXForwarded]), and
 // trusted Caddy-Snake-Remote-* from the inbound RemoteAddr.
-func setPythonWorkerOutboundHeaders(pr *httputil.ProxyRequest, dialAddr string) <span class="cov5" title="8">{
+func setPythonWorkerOutboundHeaders(pr *httputil.ProxyRequest, dialAddr, workerToken string) <span class="cov5" title="8">{
         pr.Out.URL.Scheme = "http"
         pr.Out.URL.Host = dialAddr
         pr.Out.Header["X-Forwarded-For"] = pr.In.Header["X-Forwarded-For"]
         pr.SetXForwarded()
         pr.Out.Header.Del(caddySnakeRemoteAddrHeader)
         pr.Out.Header.Del(caddySnakeRemotePortHeader)
+        pr.Out.Header.Del(caddySnakeWorkerTokenHeader)
         host, port, err := net.SplitHostPort(pr.In.RemoteAddr)
         if err != nil </span><span class="cov0" title="0">{
                 host = pr.In.RemoteAddr
                 port = "0"
         }</span>
         <span class="cov5" title="8">pr.Out.Header.Set(caddySnakeRemoteAddrHeader, host)
-        pr.Out.Header.Set(caddySnakeRemotePortHeader, port)</span>
+        pr.Out.Header.Set(caddySnakeRemotePortHeader, port)
+        if workerToken != "" </span><span class="cov5" title="7">{
+                pr.Out.Header.Set(caddySnakeWorkerTokenHeader, workerToken)
+        }</span>
 }
 
 // AppServer defines the interface to interacting with a WSGI or ASGI server
@@ -1688,8 +1719,10 @@ type CaddySnake struct {
         // Individual environment variables for workers. Applied after env_files (overrides file values).
         // Caddyfile: repeatable "env_var NAME value". Cannot set PYTHONUNBUFFERED or CADDYSNAKE_*.
         EnvVars map[string]string `json:"env_vars,omitempty"`
-        // Worker isolation backend. Omit or "none" for local subprocess workers; "docker" runs each worker in a container.
-        Isolation *IsolationConfig `json:"isolation,omitempty"`
+        // Dynamic mode limits (ignored when module/working_dir/venv have no placeholders).
+        MaxDynamicApps        string `json:"max_dynamic_apps,omitempty"`
+        DynamicMaxConcurrency string `json:"dynamic_max_concurrency,omitempty"`
+        DynamicFailureTTL     string `json:"dynamic_failure_ttl,omitempty"`
 
         logger   *zap.Logger
         app      AppServer
@@ -1704,8 +1737,8 @@ type CaddySnake struct {
 // CLI note: pass indefinite as --start-timeout=-1 (equals form) or
 // --start-timeout forever. A bare "--start-timeout -1" is parsed as flags by
 // Cobra/pflag, not as a string value.
-func parseStartTimeout(s string) (time.Duration, error) <span class="cov8" title="34">{
-        if s == "" </span><span class="cov7" title="21">{
+func parseStartTimeout(s string) (time.Duration, error) <span class="cov8" title="30">{
+        if s == "" </span><span class="cov7" title="17">{
                 return DefaultStartTimeout, nil
         }</span>
         <span class="cov6" title="13">switch strings.ToLower(s) </span>{
@@ -1732,26 +1765,26 @@ func effectiveStartTimeout(d time.Duration) time.Duration <span class="cov5" tit
 
 // effectivePythonRuntime returns the runtime string passed to the Python worker.
 // When Runtime is empty: sync for WSGI, gevent for ESGI, uvloop for ASGI.
-func effectivePythonRuntime(iface, runtime string) string <span class="cov7" title="25">{
+func effectivePythonRuntime(iface, runtime string) string <span class="cov7" title="21">{
         if iface == "asgi" &amp;&amp; runtime == "libuv" </span><span class="cov1" title="1">{
                 runtime = "uvloop" // legacy alias; configuration name is uvloop
         }</span>
-        <span class="cov7" title="25">if runtime != "" </span><span class="cov3" title="3">{
+        <span class="cov7" title="21">if runtime != "" </span><span class="cov3" title="3">{
                 return runtime
         }</span>
-        <span class="cov7" title="22">if iface == "asgi" </span><span class="cov5" title="7">{
+        <span class="cov7" title="18">if iface == "asgi" </span><span class="cov5" title="7">{
                 return "uvloop"
         }</span>
-        <span class="cov6" title="15">if iface == "esgi" </span><span class="cov1" title="1">{
+        <span class="cov6" title="11">if iface == "esgi" </span><span class="cov1" title="1">{
                 return "gevent"
         }</span>
-        <span class="cov6" title="14">return "sync"</span>
+        <span class="cov5" title="10">return "sync"</span>
 }
 
-func validatePythonRuntime(iface, runtime string) error <span class="cov6" title="17">{
+func validatePythonRuntime(iface, runtime string) error <span class="cov6" title="13">{
         eff := effectivePythonRuntime(iface, runtime)
         switch iface </span>{
-        case "wsgi":<span class="cov6" title="11">
+        case "wsgi":<span class="cov5" title="7">
                 if eff != "sync" &amp;&amp; eff != "gevent" </span><span class="cov0" title="0">{
                         return fmt.Errorf("wsgi runtime must be sync or gevent, got %q", eff)
                 }</span>
@@ -1766,17 +1799,17 @@ func validatePythonRuntime(iface, runtime string) error <span class="cov6" title
         default:<span class="cov0" title="0">
                 return fmt.Errorf("unknown python interface %q", iface)</span>
         }
-        <span class="cov6" title="15">return nil</span>
+        <span class="cov6" title="11">return nil</span>
 }
 
 // UnmarshalCaddyfile implements caddyfile.Unmarshaler.
-func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span class="cov8" title="41">{
-        for d.Next() </span><span class="cov8" title="41">{
+func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span class="cov8" title="38">{
+        for d.Next() </span><span class="cov8" title="38">{
                 args := d.RemainingArgs()
                 if len(args) == 1 </span><span class="cov3" title="4">{
                         f.ModuleWsgi = args[0]
-                }</span> else<span class="cov8" title="37"> if len(args) == 0 </span><span class="cov8" title="36">{
-                        for nesting := d.Nesting(); d.NextBlock(nesting); </span><span class="cov10" title="74">{
+                }</span> else<span class="cov8" title="34"> if len(args) == 0 </span><span class="cov8" title="33">{
+                        for nesting := d.Nesting(); d.NextBlock(nesting); </span><span class="cov10" title="68">{
                                 switch d.Val() </span>{
                                 case "module_asgi":<span class="cov6" title="15">
                                         if !d.Args(&amp;f.ModuleAsgi) </span><span class="cov1" title="1">{
@@ -1786,7 +1819,7 @@ func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span clas
                                         if !d.Args(&amp;f.ModuleEsgi) </span><span class="cov0" title="0">{
                                                 return d.Errf("expected exactly one argument for module_esgi")
                                         }</span>
-                                case "module_wsgi":<span class="cov7" title="21">
+                                case "module_wsgi":<span class="cov7" title="18">
                                         if !d.Args(&amp;f.ModuleWsgi) </span><span class="cov2" title="2">{
                                                 return d.Errf("expected exactly one argument for module_wsgi")
                                         }</span>
@@ -1841,9 +1874,17 @@ func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span clas
                                                 f.EnvVars = make(map[string]string)
                                         }</span>
                                         <span class="cov2" title="2">f.EnvVars[name] = value</span>
-                                case "isolation":<span class="cov3" title="3">
-                                        if err := parseIsolationCaddyfile(d, &amp;f.Isolation); err != nil </span><span class="cov0" title="0">{
-                                                return err
+                                case "max_dynamic_apps":<span class="cov0" title="0">
+                                        if !d.Args(&amp;f.MaxDynamicApps) </span><span class="cov0" title="0">{
+                                                return d.Errf("expected exactly one argument for max_dynamic_apps")
+                                        }</span>
+                                case "dynamic_max_concurrency":<span class="cov0" title="0">
+                                        if !d.Args(&amp;f.DynamicMaxConcurrency) </span><span class="cov0" title="0">{
+                                                return d.Errf("expected exactly one argument for dynamic_max_concurrency")
+                                        }</span>
+                                case "dynamic_failure_ttl":<span class="cov0" title="0">
+                                        if !d.Args(&amp;f.DynamicFailureTTL) </span><span class="cov0" title="0">{
+                                                return d.Errf("expected exactly one argument for dynamic_failure_ttl")
                                         }</span>
                                 default:<span class="cov1" title="1">
                                         return d.Errf("unknown subdirective: %s", d.Val())</span>
@@ -1853,11 +1894,11 @@ func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span clas
                         return d.ArgErr()
                 }</span>
         }
-        <span class="cov8" title="29">return nil</span>
+        <span class="cov7" title="26">return nil</span>
 }
 
 // CaddyModule returns the Caddy module information.
-func (CaddySnake) CaddyModule() caddy.ModuleInfo <span class="cov7" title="24">{
+func (CaddySnake) CaddyModule() caddy.ModuleInfo <span class="cov8" title="27">{
         return caddy.ModuleInfo{
                 ID:  "http.handlers.python",
                 New: func() caddy.Module </span><span class="cov4" title="5">{ return new(CaddySnake) }</span>,
@@ -1869,12 +1910,13 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
         var err error
         f.logger = ctx.Logger(f)
 
-        cs, err := startCacheServerForIsolation(f.Isolation)
+        cs, err := startCacheServer()
         if err != nil </span><span class="cov0" title="0">{
                 return fmt.Errorf("in-process cache: %w", err)
         }</span>
         <span class="cov5" title="8">f.cacheSrv = cs
         cacheAddr := cs.Addr()
+        cacheToken := cs.Token()
         success := false
         defer func() </span><span class="cov5" title="8">{
                 if !success &amp;&amp; f.cacheSrv != nil </span><span class="cov1" title="1">{
@@ -1902,7 +1944,7 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
                 envFilesContainPlaceholder(f.EnvFiles) || envMapContainsPlaceholder(f.EnvVars)
 
         if isDynamic </span><span class="cov3" title="3">{
-                if err = f.provisionDynamic(workers, cacheAddr, startTimeout); err != nil </span><span class="cov0" title="0">{
+                if err = f.provisionDynamic(workers, cacheAddr, cacheToken, startTimeout); err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
                 <span class="cov3" title="3">success = true
@@ -1913,11 +1955,10 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
 
         envFiles := cloneEnvFiles(f.EnvFiles)
         envVars := cloneEnvVars(f.EnvVars)
-        isolation := cloneIsolationConfig(f.Isolation)
 
         if f.ModuleWsgi != "" </span><span class="cov2" title="2">{
                 rt := effectivePythonRuntime("wsgi", f.Runtime)
-                f.app, err = NewPythonWorkerGroup("wsgi", f.ModuleWsgi, f.WorkingDir, f.VenvPath, f.Lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, isolation, f.logger)
+                f.app, err = NewPythonWorkerGroup("wsgi", f.ModuleWsgi, f.WorkingDir, f.VenvPath, f.Lifespan, rt, workers, pythonBin, cacheAddr, cacheToken, envFiles, envVars, startTimeout, f.logger)
                 if err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
@@ -1927,14 +1968,14 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
                 <span class="cov2" title="2">f.logger.Info("serving wsgi app", zap.String("module_wsgi", f.ModuleWsgi), zap.String("working_dir", f.WorkingDir), zap.String("venv_path", f.VenvPath), zap.String("python", pythonBin), zap.String("runtime", rt))</span>
         } else<span class="cov3" title="3"> if f.ModuleAsgi != "" </span><span class="cov2" title="2">{
                 rt := effectivePythonRuntime("asgi", f.Runtime)
-                f.app, err = NewPythonWorkerGroup("asgi", f.ModuleAsgi, f.WorkingDir, f.VenvPath, f.Lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, isolation, f.logger)
+                f.app, err = NewPythonWorkerGroup("asgi", f.ModuleAsgi, f.WorkingDir, f.VenvPath, f.Lifespan, rt, workers, pythonBin, cacheAddr, cacheToken, envFiles, envVars, startTimeout, f.logger)
                 if err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
                 <span class="cov2" title="2">f.logger.Info("serving asgi app", zap.String("module_asgi", f.ModuleAsgi), zap.String("working_dir", f.WorkingDir), zap.String("venv_path", f.VenvPath), zap.String("python", pythonBin), zap.String("runtime", rt))</span>
         } else<span class="cov1" title="1"> if f.ModuleEsgi != "" </span><span class="cov0" title="0">{
                 rt := effectivePythonRuntime("esgi", f.Runtime)
-                f.app, err = NewPythonWorkerGroup("esgi", f.ModuleEsgi, f.WorkingDir, f.VenvPath, "", rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, isolation, f.logger)
+                f.app, err = NewPythonWorkerGroup("esgi", f.ModuleEsgi, f.WorkingDir, f.VenvPath, "", rt, workers, pythonBin, cacheAddr, cacheToken, envFiles, envVars, startTimeout, f.logger)
                 if err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
@@ -1960,17 +2001,17 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
                 if f.ModuleWsgi != "" </span><span class="cov0" title="0">{
                         rt := effectivePythonRuntime("wsgi", f.Runtime)
                         factory = func() (AppServer, error) </span><span class="cov0" title="0">{
-                                return NewPythonWorkerGroup("wsgi", f.ModuleWsgi, f.WorkingDir, f.VenvPath, f.Lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, isolation, f.logger)
+                                return NewPythonWorkerGroup("wsgi", f.ModuleWsgi, f.WorkingDir, f.VenvPath, f.Lifespan, rt, workers, pythonBin, cacheAddr, cacheToken, envFiles, envVars, startTimeout, f.logger)
                         }</span>
                 } else<span class="cov0" title="0"> if f.ModuleAsgi != "" </span><span class="cov0" title="0">{
                         rt := effectivePythonRuntime("asgi", f.Runtime)
                         factory = func() (AppServer, error) </span><span class="cov0" title="0">{
-                                return NewPythonWorkerGroup("asgi", f.ModuleAsgi, f.WorkingDir, f.VenvPath, f.Lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, isolation, f.logger)
+                                return NewPythonWorkerGroup("asgi", f.ModuleAsgi, f.WorkingDir, f.VenvPath, f.Lifespan, rt, workers, pythonBin, cacheAddr, cacheToken, envFiles, envVars, startTimeout, f.logger)
                         }</span>
                 } else<span class="cov0" title="0"> {
                         rt := effectivePythonRuntime("esgi", f.Runtime)
                         factory = func() (AppServer, error) </span><span class="cov0" title="0">{
-                                return NewPythonWorkerGroup("esgi", f.ModuleEsgi, f.WorkingDir, f.VenvPath, "", rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, isolation, f.logger)
+                                return NewPythonWorkerGroup("esgi", f.ModuleEsgi, f.WorkingDir, f.VenvPath, "", rt, workers, pythonBin, cacheAddr, cacheToken, envFiles, envVars, startTimeout, f.logger)
                         }</span>
                 }
 
@@ -1987,25 +2028,28 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
 
 // provisionDynamic sets up the module in dynamic mode where Caddy placeholders
 // in module_wsgi/module_asgi/module_esgi, working_dir, or venv are resolved per-request.
-func (f *CaddySnake) provisionDynamic(workers int, cacheAddr string, startTimeout time.Duration) error <span class="cov3" title="3">{
+func (f *CaddySnake) provisionDynamic(workers int, cacheAddr, cacheToken string, startTimeout time.Duration) error <span class="cov3" title="3">{
         autoreload := f.Autoreload == "on"
         pythonPath := f.PythonPath
         envFilePatterns := cloneEnvFiles(f.EnvFiles)
         envVarPatterns := cloneEnvVars(f.EnvVars)
-        isolation := cloneIsolationConfig(f.Isolation)
         logger := f.logger
+        limits, err := parseDynamicAppLimits(f.MaxDynamicApps, f.DynamicMaxConcurrency, f.DynamicFailureTTL)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
 
-        if f.ModuleWsgi != "" </span><span class="cov1" title="1">{
+        <span class="cov3" title="3">if f.ModuleWsgi != "" </span><span class="cov1" title="1">{
                 lifespan := f.Lifespan
                 rt := effectivePythonRuntime("wsgi", f.Runtime)
                 factory := func(module, dir, venv string, envFiles []string, envVars map[string]string) (AppServer, error) </span><span class="cov0" title="0">{
                         pythonBin := resolvePythonInterpreter(pythonPath, venv)
-                        return NewPythonWorkerGroup("wsgi", module, dir, venv, lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, isolation, logger)
+                        return NewPythonWorkerGroup("wsgi", module, dir, venv, lifespan, rt, workers, pythonBin, cacheAddr, cacheToken, envFiles, envVars, startTimeout, logger)
                 }</span>
-                <span class="cov1" title="1">var err error
-                f.app, err = NewDynamicApp(f.ModuleWsgi, f.WorkingDir, f.VenvPath, envFilePatterns, envVarPatterns, factory, f.logger, autoreload, nil)
-                if err != nil </span><span class="cov0" title="0">{
-                        return err
+                <span class="cov1" title="1">var dynErr error
+                f.app, dynErr = NewDynamicApp(f.ModuleWsgi, f.WorkingDir, f.VenvPath, envFilePatterns, envVarPatterns, factory, f.logger, autoreload, nil, limits)
+                if dynErr != nil </span><span class="cov0" title="0">{
+                        return dynErr
                 }</span>
                 <span class="cov1" title="1">if f.Lifespan != "" </span><span class="cov1" title="1">{
                         f.logger.Warn("lifespan attribute is ignored in WSGI mode", zap.String("lifespan", f.Lifespan))
@@ -2020,12 +2064,12 @@ func (f *CaddySnake) provisionDynamic(workers int, cacheAddr string, startTimeou
                 rt := effectivePythonRuntime("asgi", f.Runtime)
                 factory := func(module, dir, venv string, envFiles []string, envVars map[string]string) (AppServer, error) </span><span class="cov1" title="1">{
                         pythonBin := resolvePythonInterpreter(pythonPath, venv)
-                        return NewPythonWorkerGroup("asgi", module, dir, venv, lifespan, rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, isolation, logger)
+                        return NewPythonWorkerGroup("asgi", module, dir, venv, lifespan, rt, workers, pythonBin, cacheAddr, cacheToken, envFiles, envVars, startTimeout, logger)
                 }</span>
-                <span class="cov2" title="2">var err error
-                f.app, err = NewDynamicApp(f.ModuleAsgi, f.WorkingDir, f.VenvPath, envFilePatterns, envVarPatterns, factory, f.logger, autoreload, nil)
-                if err != nil </span><span class="cov0" title="0">{
-                        return err
+                <span class="cov2" title="2">var dynErr error
+                f.app, dynErr = NewDynamicApp(f.ModuleAsgi, f.WorkingDir, f.VenvPath, envFilePatterns, envVarPatterns, factory, f.logger, autoreload, nil, limits)
+                if dynErr != nil </span><span class="cov0" title="0">{
+                        return dynErr
                 }</span>
                 <span class="cov2" title="2">f.logger.Info("serving dynamic asgi app",
                         zap.String("module_asgi", f.ModuleAsgi),
@@ -2036,12 +2080,12 @@ func (f *CaddySnake) provisionDynamic(workers int, cacheAddr string, startTimeou
                 rt := effectivePythonRuntime("esgi", f.Runtime)
                 factory := func(module, dir, venv string, envFiles []string, envVars map[string]string) (AppServer, error) </span><span class="cov0" title="0">{
                         pythonBin := resolvePythonInterpreter(pythonPath, venv)
-                        return NewPythonWorkerGroup("esgi", module, dir, venv, "", rt, workers, pythonBin, cacheAddr, envFiles, envVars, startTimeout, isolation, logger)
+                        return NewPythonWorkerGroup("esgi", module, dir, venv, "", rt, workers, pythonBin, cacheAddr, cacheToken, envFiles, envVars, startTimeout, logger)
                 }</span>
-                <span class="cov0" title="0">var err error
-                f.app, err = NewDynamicApp(f.ModuleEsgi, f.WorkingDir, f.VenvPath, envFilePatterns, envVarPatterns, factory, f.logger, autoreload, nil)
-                if err != nil </span><span class="cov0" title="0">{
-                        return err
+                <span class="cov0" title="0">var dynErr error
+                f.app, dynErr = NewDynamicApp(f.ModuleEsgi, f.WorkingDir, f.VenvPath, envFilePatterns, envVarPatterns, factory, f.logger, autoreload, nil, limits)
+                if dynErr != nil </span><span class="cov0" title="0">{
+                        return dynErr
                 }</span>
                 <span class="cov0" title="0">if f.Lifespan != "" </span><span class="cov0" title="0">{
                         f.logger.Warn("lifespan is for ASGI only; ignored in dynamic ESGI mode", zap.String("lifespan", f.Lifespan))
@@ -2058,33 +2102,33 @@ func (f *CaddySnake) provisionDynamic(workers int, cacheAddr string, startTimeou
 }
 
 // Validate implements caddy.Validator.
-func (m *CaddySnake) Validate() error <span class="cov7" title="19">{
+func (m *CaddySnake) Validate() error <span class="cov6" title="15">{
         n := 0
-        if m.ModuleWsgi != "" </span><span class="cov6" title="12">{
+        if m.ModuleWsgi != "" </span><span class="cov5" title="8">{
                 n++
         }</span>
-        <span class="cov7" title="19">if m.ModuleAsgi != "" </span><span class="cov4" title="5">{
+        <span class="cov6" title="15">if m.ModuleAsgi != "" </span><span class="cov4" title="5">{
                 n++
         }</span>
-        <span class="cov7" title="19">if m.ModuleEsgi != "" </span><span class="cov2" title="2">{
+        <span class="cov6" title="15">if m.ModuleEsgi != "" </span><span class="cov2" title="2">{
                 n++
         }</span>
-        <span class="cov7" title="19">if n != 1 </span><span class="cov2" title="2">{
+        <span class="cov6" title="15">if n != 1 </span><span class="cov2" title="2">{
                 return errors.New("exactly one of module_wsgi, module_asgi, or module_esgi is required")
         }</span>
-        <span class="cov6" title="17">var iface string
+        <span class="cov6" title="13">var iface string
         switch </span>{
-        case m.ModuleWsgi != "":<span class="cov6" title="11">
+        case m.ModuleWsgi != "":<span class="cov5" title="7">
                 iface = "wsgi"</span>
         case m.ModuleAsgi != "":<span class="cov3" title="4">
                 iface = "asgi"</span>
         default:<span class="cov2" title="2">
                 iface = "esgi"</span>
         }
-        <span class="cov6" title="17">if err := validatePythonRuntime(iface, m.Runtime); err != nil </span><span class="cov2" title="2">{
+        <span class="cov6" title="13">if err := validatePythonRuntime(iface, m.Runtime); err != nil </span><span class="cov2" title="2">{
                 return err
         }</span>
-        <span class="cov6" title="15">if m.Workers != "" </span><span class="cov4" title="6">{
+        <span class="cov6" title="11">if m.Workers != "" </span><span class="cov4" title="6">{
                 w, err := strconv.Atoi(m.Workers)
                 if err != nil || w &lt; 0 </span><span class="cov2" title="2">{
                         return fmt.Errorf("invalid workers value: %s", m.Workers)
@@ -2093,20 +2137,17 @@ func (m *CaddySnake) Validate() error <span class="cov7" title="19">{
                         return fmt.Errorf("workers value %d exceeds maximum of %d", w, maxPythonWorkers)
                 }</span>
         }
-        <span class="cov6" title="12">if _, err := parseStartTimeout(m.StartTimeout); err != nil </span><span class="cov0" title="0">{
+        <span class="cov5" title="8">if _, err := parseStartTimeout(m.StartTimeout); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov6" title="12">if m.Lifespan != "" &amp;&amp; m.Lifespan != "on" &amp;&amp; m.Lifespan != "off" </span><span class="cov1" title="1">{
+        <span class="cov5" title="8">if m.Lifespan != "" &amp;&amp; m.Lifespan != "on" &amp;&amp; m.Lifespan != "off" </span><span class="cov1" title="1">{
                 return fmt.Errorf("lifespan must be 'on' or 'off', got: %s", m.Lifespan)
         }</span>
-        <span class="cov6" title="11">if err := validateEnvVars(m.EnvVars); err != nil </span><span class="cov1" title="1">{
+        <span class="cov5" title="7">if err := validateEnvVars(m.EnvVars); err != nil </span><span class="cov1" title="1">{
                 return err
         }</span>
-        <span class="cov5" title="10">if err := m.validateIsolation(); err != nil </span><span class="cov3" title="4">{
+        <span class="cov4" title="6">if _, err := parseDynamicAppLimits(m.MaxDynamicApps, m.DynamicMaxConcurrency, m.DynamicFailureTTL); err != nil </span><span class="cov0" title="0">{
                 return err
-        }</span>
-        <span class="cov4" title="6">if m.Isolation != nil &amp;&amp; m.Isolation.usesDocker() &amp;&amp; runtime.GOOS == "windows" </span><span class="cov0" title="0">{
-                return fmt.Errorf("isolation docker is not supported on windows")
         }</span>
         <span class="cov4" title="6">return nil</span>
 }
@@ -2149,7 +2190,7 @@ func parsePythonDirective(h httpcaddyfile.Helper) (caddyhttp.MiddlewareHandler, 
         if err := app.UnmarshalCaddyfile(h.Dispenser); err != nil </span><span class="cov1" title="1">{
                 return nil, err
         }</span>
-        <span class="cov6" title="17">return app, nil</span>
+        <span class="cov7" title="17">return app, nil</span>
 }
 
 // resolvePythonInterpreter determines the Python interpreter to use.
@@ -2210,10 +2251,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="5">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov3" title="4">{
+        if b == nil </span><span class="cov4" title="5">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov1" title="1">return *b.(*[]byte)</span>
+        <span class="cov0" title="0">return *b.(*[]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="5">{
@@ -2230,26 +2271,61 @@ type PythonWorker struct {
         Lifespan     string
         Runtime      string
         PythonBin    string
+        Socket       *os.File
+        SockDir      string // private directory containing the socket (Unix only)
         ScriptPath   string
-        ScriptDir    string
         DialNet      string // "unix" or "tcp"
         DialAddr     string // socket path or host:port
         CacheAddr    string // CADDYSNAKE_CACHE_ADDR: unix://path (Unix) or 127.0.0.1:port (Windows); empty = omit env
+        CacheToken   string // CADDYSNAKE_CACHE_TOKEN for TCP cache auth; empty on Unix sockets
+        WorkerToken  string // shared secret for inbound proxy requests (CADDYSNAKE_WORKER_TOKEN)
         WorkerID     string // CADDYSNAKE_WORKER_ID: stable index 0..N-1 within the worker group
         EnvFiles     []string
         EnvVars      map[string]string
         StartTimeout time.Duration // 0 = DefaultStartTimeout; &lt;0 = indefinite
-        Isolation    *IsolationConfig
         logger       *zap.Logger
 
-        backend   WorkerBackend
-        handle    WorkerHandle
+        Cmd       *exec.Cmd
+        cmdWaitCh chan error // receives Cmd.Wait result; only Wait once
+        cmdReaped bool
         Transport *http.Transport
         Proxy     *httputil.ReverseProxy
 }
 
-func NewPythonWorker(iface, app, workingDir, venv, lifespan, pyRuntime, pythonBin, scriptPath, cacheAddr, workerID string, envFiles []string, envVars map[string]string, startTimeout time.Duration, isolation *IsolationConfig, logger *zap.Logger) (*PythonWorker, error) <span class="cov5" title="9">{
-        w := &amp;PythonWorker{
+func NewPythonWorker(iface, app, workingDir, venv, lifespan, pyRuntime, pythonBin, scriptPath, cacheAddr, cacheToken, workerToken, workerID string, envFiles []string, envVars map[string]string, startTimeout time.Duration, logger *zap.Logger) (*PythonWorker, error) <span class="cov5" title="9">{
+        var socket *os.File
+        var sockDir string
+        var err error
+        if runtime.GOOS == "windows" </span><span class="cov0" title="0">{
+                socket, err = os.CreateTemp("", "caddysnake-worker.port*")
+        }</span> else<span class="cov5" title="9"> {
+                sockDir, err = os.MkdirTemp("", "caddysnake-*")
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+                <span class="cov5" title="9">if chErr := os.Chmod(sockDir, 0700); chErr != nil </span><span class="cov0" title="0">{
+                        os.RemoveAll(sockDir)
+                        return nil, chErr
+                }</span>
+                <span class="cov5" title="9">socket, err = os.Create(filepath.Join(sockDir, "worker.sock"))</span>
+        }
+        <span class="cov5" title="9">if err != nil </span><span class="cov0" title="0">{
+                if sockDir != "" </span><span class="cov0" title="0">{
+                        os.RemoveAll(sockDir)
+                }</span>
+                <span class="cov0" title="0">return nil, err</span>
+        }
+        <span class="cov5" title="9">path := socket.Name()
+        socket.Close()
+
+        dialNet := "unix"
+        dialAddr := path
+        if runtime.GOOS == "windows" </span><span class="cov0" title="0">{
+                dialNet = "tcp"
+                dialAddr = "" // set after Python writes port to path
+        }</span>
+
+        <span class="cov5" title="9">w := &amp;PythonWorker{
                 Interface:    iface,
                 App:          app,
                 WorkingDir:   workingDir,
@@ -2257,22 +2333,21 @@ func NewPythonWorker(iface, app, workingDir, venv, lifespan, pyRuntime, pythonBi
                 Lifespan:     lifespan,
                 Runtime:      pyRuntime,
                 PythonBin:    pythonBin,
+                Socket:       socket,
+                SockDir:      sockDir,
                 ScriptPath:   scriptPath,
-                ScriptDir:    filepath.Dir(scriptPath),
+                DialNet:      dialNet,
+                DialAddr:     dialAddr,
                 CacheAddr:    cacheAddr,
+                CacheToken:   cacheToken,
+                WorkerToken:  workerToken,
                 WorkerID:     workerID,
                 EnvFiles:     cloneEnvFiles(envFiles),
                 EnvVars:      cloneEnvVars(envVars),
                 StartTimeout: startTimeout,
-                Isolation:    cloneIsolationConfig(isolation),
                 logger:       logger,
         }
-        var err error
-        w.backend, err = newWorkerBackend(w.Isolation)
-        if err != nil </span><span class="cov0" title="0">{
-                return nil, err
-        }</span>
-        <span class="cov5" title="9">err = w.Start()
+        err = w.Start()
         return w, err</span>
 }
 
@@ -2288,44 +2363,92 @@ func (w *PythonWorker) Start() error <span class="cov5" title="9">{
         }
         <span class="cov5" title="9">w.Proxy = &amp;httputil.ReverseProxy{
                 Rewrite: func(req *httputil.ProxyRequest) </span><span class="cov4" title="5">{
-                        setPythonWorkerOutboundHeaders(req, w.DialAddr)
+                        setPythonWorkerOutboundHeaders(req, w.DialAddr, w.WorkerToken)
                 }</span>,
                 Transport:  w.Transport,
                 BufferPool: sharedProxyBufferPool,
         }
 
-        <span class="cov5" title="9">spec := WorkerSpec{
-                Interface:    w.Interface,
-                App:          w.App,
-                WorkingDir:   w.WorkingDir,
-                Venv:         w.Venv,
-                Lifespan:     w.Lifespan,
-                Runtime:      w.Runtime,
-                PythonBin:    w.PythonBin,
-                ScriptPath:   w.ScriptPath,
-                ScriptDir:    w.ScriptDir,
-                EnvFiles:     w.EnvFiles,
-                EnvVars:      w.EnvVars,
-                WorkerID:     w.WorkerID,
-                CacheAddr:    w.CacheAddr,
-                StartTimeout: w.StartTimeout,
-                Isolation:    w.Isolation,
-                Logger:       w.logger,
-        }
+        <span class="cov5" title="9">workingDir := w.WorkingDir
+        if workingDir == "" </span><span class="cov0" title="0">{
+                workingDir, _ = os.Getwd()
+        }</span>
 
-        handle, err := w.backend.Start(context.Background(), spec)
-        if err != nil </span><span class="cov1" title="1">{
+        <span class="cov5" title="9">args := []string{
+                w.ScriptPath,
+                "--interface", w.Interface,
+                "--app", w.App,
+                "--socket", w.Socket.Name(),
+        }
+        if workingDir != "" </span><span class="cov5" title="9">{
+                args = append(args, "--working-dir", workingDir)
+        }</span>
+        <span class="cov5" title="9">if w.Venv != "" </span><span class="cov0" title="0">{
+                args = append(args, "--venv", w.Venv)
+        }</span>
+        <span class="cov5" title="9">if w.Lifespan != "" </span><span class="cov0" title="0">{
+                args = append(args, "--lifespan", w.Lifespan)
+        }</span>
+        <span class="cov5" title="9">if w.Runtime != "" </span><span class="cov5" title="9">{
+                args = append(args, "--runtime", w.Runtime)
+        }</span>
+
+        <span class="cov5" title="9">w.Cmd = exec.Command(w.PythonBin, args...)
+        w.Cmd.Stdout = os.Stdout
+        w.Cmd.Stderr = os.Stderr
+        fileVars, err := loadEnvFiles(w.WorkingDir, w.EnvFiles)
+        if err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov5" title="8">w.handle = handle
-        w.DialNet = handle.DialNetwork()
-        w.DialAddr = handle.DialAddress()
-        return nil</span>
+        <span class="cov5" title="9">w.Cmd.Env = buildWorkerEnv(os.Environ(), fileVars, w.EnvVars, workerInternalEnv(w.Interface, w.CacheAddr, w.CacheToken, w.WorkerID, w.WorkerToken)...)
+        setSysProcAttr(w.Cmd)
+
+        if err := w.Cmd.Start(); err != nil </span><span class="cov1" title="1">{
+                return err
+        }</span>
+        <span class="cov5" title="8">w.cmdWaitCh = make(chan error, 1)
+        go func() </span><span class="cov5" title="8">{
+                w.cmdWaitCh &lt;- w.Cmd.Wait()
+        }</span>()
+
+        <span class="cov5" title="8">timeout := effectiveStartTimeout(w.StartTimeout)
+        if runtime.GOOS == "windows" </span><span class="cov0" title="0">{
+                port, err := waitForPortFile(w.Socket.Name(), timeout, w.cmdWaitCh, w.logger)
+                if err != nil </span><span class="cov0" title="0">{
+                        w.reapWorkerAfterStartFailure(err)
+                        return fmt.Errorf("waiting for Python worker port file: %w", err)
+                }</span>
+                <span class="cov0" title="0">w.DialAddr = "127.0.0.1:" + strconv.Itoa(port)</span>
+        } else<span class="cov5" title="8"> if err := waitForUnixSocket(w.Socket.Name(), timeout, w.cmdWaitCh, w.logger); err != nil </span><span class="cov0" title="0">{
+                w.reapWorkerAfterStartFailure(err)
+                return fmt.Errorf("waiting for Python worker socket: %w", err)
+        }</span>
+        <span class="cov5" title="8">return nil</span>
+}
+
+// reapWorkerAfterStartFailure ensures the worker process is reaped exactly once
+// after a failed readiness wait.
+func (w *PythonWorker) reapWorkerAfterStartFailure(err error) <span class="cov0" title="0">{
+        if w.cmdReaped </span><span class="cov0" title="0">{
+                return
+        }</span>
+        <span class="cov0" title="0">if errors.Is(err, errWorkerExited) </span><span class="cov0" title="0">{
+                // cmdWaitCh was already consumed by the readiness wait.
+                w.cmdReaped = true
+                return
+        }</span>
+        <span class="cov0" title="0">if w.Cmd != nil &amp;&amp; w.Cmd.Process != nil </span><span class="cov0" title="0">{
+                _ = w.Cmd.Process.Kill()
+        }</span>
+        <span class="cov0" title="0">if w.cmdWaitCh != nil </span><span class="cov0" title="0">{
+                &lt;-w.cmdWaitCh
+        }</span>
+        <span class="cov0" title="0">w.cmdReaped = true</span>
 }
 
 // maybeWarnSlowStart logs once when the app is still loading past startTimeoutWarnAfter
 // and the configured timeout allows waiting longer than that.
-func maybeWarnSlowStart(logger *zap.Logger, warned *bool, start time.Time, timeout time.Duration, path, kind string) <span class="cov7" title="28">{
+func maybeWarnSlowStart(logger *zap.Logger, warned *bool, start time.Time, timeout time.Duration, path, kind string) <span class="cov8" title="28">{
         if *warned || logger == nil </span><span class="cov6" title="16">{
                 return
         }</span>
@@ -2343,7 +2466,7 @@ func maybeWarnSlowStart(logger *zap.Logger, warned *bool, start time.Time, timeo
         *warned = true</span>
 }
 
-func checkWorkerExited(exited &lt;-chan error, path, kind string) error <span class="cov8" title="44">{
+func checkWorkerExited(exited &lt;-chan error, path, kind string) error <span class="cov9" title="44">{
         if exited == nil </span><span class="cov7" title="19">{
                 return nil
         }</span>
@@ -2449,9 +2572,46 @@ func (w *PythonWorker) Cleanup() error <span class="cov5" title="8">{
         if w.Transport != nil </span><span class="cov5" title="8">{
                 w.Transport.CloseIdleConnections()
         }</span>
-        <span class="cov5" title="8">if w.backend != nil &amp;&amp; w.handle != nil </span><span class="cov5" title="7">{
-                _ = w.backend.Stop(w.handle, 5*time.Second)
-        }</span>
+        <span class="cov5" title="8">if w.Cmd != nil &amp;&amp; w.Cmd.Process != nil &amp;&amp; !w.cmdReaped </span><span class="cov5" title="7">{
+                // On Windows, Signal(SIGTERM) is not supported; only Kill works.
+                // Send SIGTERM on Unix for graceful shutdown (ASGI lifespan), Kill on Windows.
+                if runtime.GOOS == "windows" </span><span class="cov0" title="0">{
+                        _ = w.Cmd.Process.Kill()
+                }</span> else<span class="cov5" title="7"> {
+                        _ = w.Cmd.Process.Signal(syscall.SIGTERM)
+                }</span>
+                <span class="cov5" title="7">if w.cmdWaitCh != nil </span><span class="cov5" title="7">{
+                        select </span>{
+                        case &lt;-w.cmdWaitCh:<span class="cov5" title="7">
+                                w.cmdReaped = true</span>
+                        case &lt;-time.After(5 * time.Second):<span class="cov0" title="0">
+                                _ = w.Cmd.Process.Kill()
+                                &lt;-w.cmdWaitCh
+                                w.cmdReaped = true</span>
+                        }
+                } else<span class="cov0" title="0"> {
+                        done := make(chan error, 1)
+                        go func() </span><span class="cov0" title="0">{
+                                _, err := w.Cmd.Process.Wait()
+                                done &lt;- err
+                        }</span>()
+                        <span class="cov0" title="0">select </span>{
+                        case &lt;-done:<span class="cov0" title="0">
+                                w.cmdReaped = true</span>
+                        case &lt;-time.After(5 * time.Second):<span class="cov0" title="0">
+                                _ = w.Cmd.Process.Kill()
+                                &lt;-done
+                                w.cmdReaped = true</span>
+                        }
+                }
+        }
+        <span class="cov5" title="8">if w.Socket != nil </span><span class="cov5" title="8">{
+                w.Socket.Close()
+                os.Remove(w.Socket.Name())
+                if w.SockDir != "" </span><span class="cov5" title="8">{
+                        os.RemoveAll(w.SockDir)
+                }</span>
+        }
         <span class="cov5" title="8">return nil</span>
 }
 
@@ -2467,16 +2627,22 @@ type PythonWorkerGroup struct {
         ScriptPath string // path to worker_main.py inside BundleDir
 }
 
-func NewPythonWorkerGroup(iface, app, workingDir, venv, lifespan, runtime string, count int, pythonBin, cacheAddr string, envFiles []string, envVars map[string]string, startTimeout time.Duration, isolation *IsolationConfig, logger *zap.Logger) (*PythonWorkerGroup, error) <span class="cov5" title="9">{
+func NewPythonWorkerGroup(iface, app, workingDir, venv, lifespan, runtime string, count int, pythonBin, cacheAddr, cacheToken string, envFiles []string, envVars map[string]string, startTimeout time.Duration, logger *zap.Logger) (*PythonWorkerGroup, error) <span class="cov5" title="9">{
         scriptPath, bundleDir, err := writeCaddysnakePyBundle()
         if err != nil </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("failed to write worker bundle: %w", err)
         }</span>
 
+        <span class="cov5" title="9">workerToken, err := generateSecretToken()
+        if err != nil </span><span class="cov0" title="0">{
+                os.RemoveAll(bundleDir)
+                return nil, fmt.Errorf("failed to generate worker token: %w", err)
+        }</span>
+
         <span class="cov5" title="9">errs := make([]error, count)
         workers := make([]*PythonWorker, count)
         for i := 0; i &lt; count; i++ </span><span class="cov5" title="9">{
-                workers[i], errs[i] = NewPythonWorker(iface, app, workingDir, venv, lifespan, runtime, pythonBin, scriptPath, cacheAddr, strconv.Itoa(i), envFiles, envVars, startTimeout, isolation, logger)
+                workers[i], errs[i] = NewPythonWorker(iface, app, workingDir, venv, lifespan, runtime, pythonBin, scriptPath, cacheAddr, cacheToken, workerToken, strconv.Itoa(i), envFiles, envVars, startTimeout, logger)
         }</span>
         <span class="cov5" title="9">wg := &amp;PythonWorkerGroup{
                 Workers:    workers,
@@ -2527,6 +2693,7 @@ func init() <span class="cov1" title="1">{
                         "[--start-timeout=&lt;duration|-1|forever&gt;] " +
                         "[--static-path &lt;path&gt;] [--static-route &lt;route&gt;] " +
                         "[--runtime &lt;name&gt;] [--lifespan on|off] " +
+                        "[--max-dynamic-apps &lt;count&gt;] [--dynamic-max-concurrency &lt;count&gt;] [--dynamic-failure-ttl &lt;duration&gt;] " +
                         "[--debug] [--access-logs] [--autoreload]",
                 Short: "Spins up a Python server",
                 Long: `
@@ -2564,13 +2731,9 @@ Ensure DNS A/AAAA records are correctly set up if using a public domain for secu
                         cmd.Flags().Bool("autoreload", false, "Watch .py files and reload on changes")
                         cmd.Flags().String("lifespan", "off", "Enable ASGI lifespan support (ignored in WSGI mode)")
                         cmd.Flags().String("runtime", "", "Worker runtime (wsgi: sync|gevent; esgi: gevent only; asgi: native|uvloop); defaults: sync for WSGI, gevent for ESGI, uvloop for ASGI")
-                        cmd.Flags().String("isolation", "", "Worker isolation backend: none or docker")
-                        cmd.Flags().String("isolation-image", "", "Docker image for --isolation docker")
-                        cmd.Flags().String("isolation-network", "", "Docker network mode/name for isolated workers")
-                        cmd.Flags().String("isolation-docker-host", "", "DOCKER_HOST for the Docker CLI when using isolation docker")
-                        cmd.Flags().String("isolation-memory", "", "Docker memory limit for isolated workers (e.g. 512m)")
-                        cmd.Flags().String("isolation-cpus", "", "Docker CPU limit for isolated workers (e.g. 1.0)")
-                        cmd.Flags().Bool("isolation-read-only", false, "Mount container root filesystem read-only for isolated workers")
+                        cmd.Flags().String("max-dynamic-apps", "", "Max distinct dynamic Python apps (default: 128)")
+                        cmd.Flags().String("dynamic-max-concurrency", "", "Max concurrent dynamic app creations (default: 4)")
+                        cmd.Flags().String("dynamic-failure-ttl", "", "Cache failed dynamic create errors for this duration (default: 5s)")
                         cmd.RunE = caddycmd.WrapCommandFuncForCobra(pythonServer)
                 }</span>,
         })
@@ -2595,14 +2758,10 @@ func pythonServer(fs caddycmd.Flags) (int, error) <span class="cov0" title="0">{
         venv := fs.String("venv")
         lifespan := fs.String("lifespan")
         runtimeFlag := fs.String("runtime")
+        maxDynamicApps := fs.String("max-dynamic-apps")
+        dynamicMaxConcurrency := fs.String("dynamic-max-concurrency")
+        dynamicFailureTTL := fs.String("dynamic-failure-ttl")
         startTimeout := fs.String("start-timeout")
-        isolationFlag := fs.String("isolation")
-        isolationImage := fs.String("isolation-image")
-        isolationNetwork := fs.String("isolation-network")
-        isolationDockerHost := fs.String("isolation-docker-host")
-        isolationMemory := fs.String("isolation-memory")
-        isolationCPUs := fs.String("isolation-cpus")
-        isolationReadOnly := fs.Bool("isolation-read-only")
         envFiles, err := fs.GetStringSlice("env-file")
         if err != nil </span><span class="cov0" title="0">{
                 return caddy.ExitCodeFailedStartup, err
@@ -2665,15 +2824,13 @@ func pythonServer(fs caddycmd.Flags) (int, error) <span class="cov0" title="0">{
         pythonHandler.Lifespan = lifespan
         pythonHandler.Runtime = runtimeFlag
         pythonHandler.StartTimeout = startTimeout
+        pythonHandler.MaxDynamicApps = maxDynamicApps
+        pythonHandler.DynamicMaxConcurrency = dynamicMaxConcurrency
+        pythonHandler.DynamicFailureTTL = dynamicFailureTTL
         pythonHandler.EnvFiles = cloneEnvFiles(envFiles)
         pythonHandler.EnvVars = envVars
-        if iso, err := buildIsolationFromCLI(isolationFlag, isolationImage, isolationNetwork, isolationDockerHost, isolationMemory, isolationCPUs, isolationReadOnly); err != nil </span><span class="cov0" title="0">{
-                return caddy.ExitCodeFailedStartup, err
-        }</span> else<span class="cov0" title="0"> if iso != nil </span><span class="cov0" title="0">{
-                pythonHandler.Isolation = iso
-        }</span>
 
-        <span class="cov0" title="0">if err := pythonHandler.Validate(); err != nil </span><span class="cov0" title="0">{
+        if err := pythonHandler.Validate(); err != nil </span><span class="cov0" title="0">{
                 return caddy.ExitCodeFailedStartup, err
         }</span>
 
@@ -2745,7 +2902,7 @@ func pythonServer(fs caddycmd.Flags) (int, error) <span class="cov0" title="0">{
         }
         if listen == "" </span><span class="cov0" title="0">{
                 if domain == "" </span><span class="cov0" title="0">{
-                        listen = ":9080"
+                        listen = "127.0.0.1:9080"
                 }</span> else<span class="cov0" title="0"> {
                         listen = ":" + strconv.Itoa(certmagic.HTTPSPort)
                 }</span>
@@ -2855,6 +3012,10 @@ func findPythonDirectory(libPath string) (string, error) <span class="cov5" titl
 		<pre class="file" id="file3" style="display: none">package caddysnake
 
 import (
+        "context"
+        "crypto/sha256"
+        "encoding/hex"
+        "encoding/json"
         "errors"
         "fmt"
         "net/http"
@@ -2862,6 +3023,7 @@ import (
         "path/filepath"
         "regexp"
         "sort"
+        "strconv"
         "strings"
         "sync"
         "time"
@@ -2873,51 +3035,133 @@ import (
 
 var validModulePattern = regexp.MustCompile(`^[a-zA-Z_][\w.]*:[a-zA-Z_]\w*$`)
 
+var (
+        ErrDynamicAppCapacity = errors.New("dynamic app limit reached")
+        ErrDynamicCreateLimit = errors.New("too many concurrent dynamic app creations")
+)
+
+const (
+        defaultMaxDynamicApps        = 128
+        defaultDynamicMaxConcurrency = 4
+        defaultDynamicFailureTTL     = 5 * time.Second
+)
+
+// DynamicAppLimits configures capacity and backoff for dynamic app loading.
+type DynamicAppLimits struct {
+        MaxApps        int
+        MaxConcurrency int
+        FailureTTL     time.Duration
+}
+
+func defaultDynamicAppLimits() DynamicAppLimits <span class="cov4" title="43">{
+        return DynamicAppLimits{
+                MaxApps:        defaultMaxDynamicApps,
+                MaxConcurrency: defaultDynamicMaxConcurrency,
+                FailureTTL:     defaultDynamicFailureTTL,
+        }
+}</span>
+
+func normalizeDynamicAppLimits(l DynamicAppLimits) DynamicAppLimits <span class="cov3" title="19">{
+        d := defaultDynamicAppLimits()
+        if l.MaxApps &gt; 0 </span><span class="cov3" title="19">{
+                d.MaxApps = l.MaxApps
+        }</span>
+        <span class="cov3" title="19">if l.MaxConcurrency &gt; 0 </span><span class="cov3" title="19">{
+                d.MaxConcurrency = l.MaxConcurrency
+        }</span>
+        <span class="cov3" title="19">if l.FailureTTL &gt; 0 </span><span class="cov3" title="19">{
+                d.FailureTTL = l.FailureTTL
+        }</span>
+        <span class="cov3" title="19">return d</span>
+}
+
+func parseDynamicAppLimits(maxApps, maxConcurrency, failureTTL string) (DynamicAppLimits, error) <span class="cov3" title="9">{
+        lim := defaultDynamicAppLimits()
+        if maxApps != "" </span><span class="cov0" title="0">{
+                n, err := strconv.Atoi(maxApps)
+                if err != nil || n &lt;= 0 </span><span class="cov0" title="0">{
+                        return lim, fmt.Errorf("invalid max_dynamic_apps: %q", maxApps)
+                }</span>
+                <span class="cov0" title="0">lim.MaxApps = n</span>
+        }
+        <span class="cov3" title="9">if maxConcurrency != "" </span><span class="cov0" title="0">{
+                n, err := strconv.Atoi(maxConcurrency)
+                if err != nil || n &lt;= 0 </span><span class="cov0" title="0">{
+                        return lim, fmt.Errorf("invalid dynamic_max_concurrency: %q", maxConcurrency)
+                }</span>
+                <span class="cov0" title="0">lim.MaxConcurrency = n</span>
+        }
+        <span class="cov3" title="9">if failureTTL != "" </span><span class="cov0" title="0">{
+                d, err := caddy.ParseDuration(failureTTL)
+                if err != nil || d &lt;= 0 </span><span class="cov0" title="0">{
+                        return lim, fmt.Errorf("invalid dynamic_failure_ttl: %q", failureTTL)
+                }</span>
+                <span class="cov0" title="0">lim.FailureTTL = d</span>
+        }
+        <span class="cov3" title="9">return lim, nil</span>
+}
+
 // hasDotDotSegment reports whether the raw (pre-normalization) path contains
 // a ".." segment. Checking before filepath.Abs/Clean is important: those
 // normalize traversal sequences away (e.g. "/srv/apps/../../etc" becomes
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
-func hasDotDotSegment(path string) bool <span class="cov7" title="140">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="1580">{
+func hasDotDotSegment(path string) bool <span class="cov5" title="143">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="7956">{
                 return r == '/' || r == '\\'
-        }</span>) <span class="cov7" title="288">{
+        }</span>) <span class="cov7" title="546">{
                 if seg == ".." </span><span class="cov2" title="5">{
                         return true
                 }</span>
         }
-        <span class="cov6" title="135">return false</span>
+        <span class="cov5" title="138">return false</span>
 }
 
-func validateResolvedValues(module, dir, venv string) error <span class="cov6" title="135">{
+func validateResolvedValues(module, dir, venv string) error <span class="cov5" title="138">{
         if !validModulePattern.MatchString(module) </span><span class="cov1" title="2">{
                 return fmt.Errorf("invalid module name: %q", module)
         }</span>
-        <span class="cov6" title="133">if dir != "" </span><span class="cov6" title="132">{
+        <span class="cov5" title="136">if dir != "" </span><span class="cov5" title="135">{
                 if hasDotDotSegment(dir) </span><span class="cov2" title="3">{
                         return fmt.Errorf("working directory contains path traversal: %q", dir)
                 }</span>
-                <span class="cov6" title="129">if _, err := filepath.Abs(dir); err != nil </span><span class="cov0" title="0">{
+                <span class="cov5" title="132">abs, err := filepath.Abs(dir)
+                if err != nil </span><span class="cov0" title="0">{
                         return fmt.Errorf("invalid working directory: %w", err)
                 }</span>
+                <span class="cov5" title="132">info, err := os.Stat(abs)
+                if err != nil </span><span class="cov1" title="1">{
+                        return fmt.Errorf("working directory does not exist: %w", err)
+                }</span>
+                <span class="cov5" title="131">if !info.IsDir() </span><span class="cov0" title="0">{
+                        return fmt.Errorf("working directory is not a directory: %q", abs)
+                }</span>
         }
-        <span class="cov6" title="130">if venv != "" </span><span class="cov1" title="2">{
+        <span class="cov5" title="132">if venv != "" </span><span class="cov1" title="2">{
                 if hasDotDotSegment(venv) </span><span class="cov1" title="1">{
                         return fmt.Errorf("venv path contains path traversal: %q", venv)
                 }</span>
-                <span class="cov1" title="1">if _, err := filepath.Abs(venv); err != nil </span><span class="cov0" title="0">{
+                <span class="cov1" title="1">abs, err := filepath.Abs(venv)
+                if err != nil </span><span class="cov0" title="0">{
                         return fmt.Errorf("invalid venv path: %w", err)
                 }</span>
+                <span class="cov1" title="1">info, err := os.Stat(abs)
+                if err != nil </span><span class="cov0" title="0">{
+                        return fmt.Errorf("venv path does not exist: %w", err)
+                }</span>
+                <span class="cov1" title="1">if !info.IsDir() </span><span class="cov0" title="0">{
+                        return fmt.Errorf("venv path is not a directory: %q", abs)
+                }</span>
         }
-        <span class="cov6" title="129">return nil</span>
+        <span class="cov5" title="131">return nil</span>
 }
 
 // containsPlaceholder checks if a string contains Caddy placeholders (e.g. {host.labels.0}).
-func containsPlaceholder(s string) bool <span class="cov5" title="49">{
+func containsPlaceholder(s string) bool <span class="cov4" title="49">{
         return strings.Contains(s, "{") &amp;&amp; strings.Contains(s, "}")
 }</span>
 
-func validateResolvedEnvConfig(dir string, envFiles []string) error <span class="cov6" title="123">{
+func validateResolvedEnvConfig(dir string, envFiles []string) error <span class="cov5" title="125">{
         for _, p := range envFiles </span><span class="cov0" title="0">{
                 if p == "" </span><span class="cov0" title="0">{
                         continue</span>
@@ -2940,26 +3184,42 @@ func validateResolvedEnvConfig(dir string, envFiles []string) error <span class=
                         return fmt.Errorf("env_file %q is a directory", abs)
                 }</span>
         }
-        <span class="cov6" title="123">return nil</span>
+        <span class="cov5" title="125">return nil</span>
 }
 
-func envVarsCacheKey(m map[string]string) string <span class="cov5" title="58">{
-        if len(m) == 0 </span><span class="cov5" title="58">{
-                return ""
-        }</span>
-        <span class="cov0" title="0">keys := make([]string, 0, len(m))
-        for k := range m </span><span class="cov0" title="0">{
-                keys = append(keys, k)
-        }</span>
-        <span class="cov0" title="0">sort.Strings(keys)
-        var b strings.Builder
-        for _, k := range keys </span><span class="cov0" title="0">{
-                b.WriteString(k)
-                b.WriteByte('=')
-                b.WriteString(m[k])
-                b.WriteByte(';')
-        }</span>
-        <span class="cov0" title="0">return b.String()</span>
+type dynamicKeyEnvPair struct {
+        Key   string `json:"k"`
+        Value string `json:"v"`
+}
+
+type dynamicKeyPayload struct {
+        Module   string              `json:"module"`
+        Dir      string              `json:"dir"`
+        Venv     string              `json:"venv"`
+        EnvFiles []string            `json:"env_files,omitempty"`
+        EnvVars  []dynamicKeyEnvPair `json:"env_vars,omitempty"`
+}
+
+func dynamicAppCacheKey(module, dir, venv string, envFiles []string, envVars map[string]string) string <span class="cov5" title="64">{
+        payload := dynamicKeyPayload{
+                Module:   module,
+                Dir:      dir,
+                Venv:     venv,
+                EnvFiles: append([]string(nil), envFiles...),
+        }
+        if len(envVars) &gt; 0 </span><span class="cov2" title="3">{
+                keys := make([]string, 0, len(envVars))
+                for k := range envVars </span><span class="cov2" title="6">{
+                        keys = append(keys, k)
+                }</span>
+                <span class="cov2" title="3">sort.Strings(keys)
+                for _, k := range keys </span><span class="cov2" title="6">{
+                        payload.EnvVars = append(payload.EnvVars, dynamicKeyEnvPair{Key: k, Value: envVars[k]})
+                }</span>
+        }
+        <span class="cov5" title="64">b, _ := json.Marshal(payload)
+        sum := sha256.Sum256(b)
+        return hex.EncodeToString(sum[:])</span>
 }
 
 // appFactory is a function that creates a new AppServer for a resolved
@@ -2981,8 +3241,6 @@ type failedAppCreate struct {
         expiresAt time.Time
 }
 
-const dynamicCreateFailureTTL = 5 * time.Second
-
 // DynamicApp implements AppServer by lazily importing Python apps based on
 // Caddy placeholders resolved at request time. For example, when working_dir
 // contains {host.labels.2}, each subdomain gets its own Python app instance
@@ -3000,12 +3258,17 @@ type DynamicApp struct {
         envVarPatterns  map[string]string
         factory         appFactory
         logger          *zap.Logger
+        limits          DynamicAppLimits
+        createSem       chan struct{}
 
         // Autoreload fields
         autoreload          bool
         watcher             *fsnotify.Watcher
         dirToKeys           map[string][]string // abs working dir -&gt; cache keys that use it
         stopCh              chan struct{}
+        stopOnce            sync.Once
+        cleanupMu           sync.Mutex
+        pendingCleanups     []context.CancelFunc
         exitOnReloadFailure func(code int) // if set and autoreload, process exits when app creation fails
 }
 
@@ -3014,7 +3277,8 @@ type DynamicApp struct {
 // request time and lazily creates Python app instances via the supplied factory.
 // When autoreload is true, if exitOnReloadFailure is non-nil it is called with
 // code 1 when app creation fails (e.g. app deleted), so the process can terminate.
-func NewDynamicApp(modulePattern, workingDir, venvPath string, envFilePatterns []string, envVarPatterns map[string]string, factory appFactory, logger *zap.Logger, autoreload bool, exitOnReloadFailure func(code int)) (*DynamicApp, error) <span class="cov4" title="18">{
+func NewDynamicApp(modulePattern, workingDir, venvPath string, envFilePatterns []string, envVarPatterns map[string]string, factory appFactory, logger *zap.Logger, autoreload bool, exitOnReloadFailure func(code int), limits DynamicAppLimits) (*DynamicApp, error) <span class="cov3" title="19">{
+        limits = normalizeDynamicAppLimits(limits)
         d := &amp;DynamicApp{
                 apps:                make(map[string]AppServer),
                 inflight:            make(map[string]*appCreate),
@@ -3026,6 +3290,8 @@ func NewDynamicApp(modulePattern, workingDir, venvPath string, envFilePatterns [
                 envVarPatterns:      cloneEnvVars(envVarPatterns),
                 factory:             factory,
                 logger:              logger,
+                limits:              limits,
+                createSem:           make(chan struct{}, limits.MaxConcurrency),
                 autoreload:          autoreload,
                 exitOnReloadFailure: exitOnReloadFailure,
         }
@@ -3042,12 +3308,22 @@ func NewDynamicApp(modulePattern, workingDir, venvPath string, envFilePatterns [
                 logger.Info("autoreload enabled for dynamic app")</span>
         }
 
-        <span class="cov4" title="18">return d, nil</span>
+        <span class="cov3" title="19">return d, nil</span>
+}
+
+func (d *DynamicApp) pendingCreateCountLocked() int <span class="cov4" title="25">{
+        pending := 0
+        for k := range d.inflight </span><span class="cov2" title="4">{
+                if _, exists := d.apps[k]; !exists </span><span class="cov2" title="4">{
+                        pending++
+                }</span>
+        }
+        <span class="cov4" title="25">return pending</span>
 }
 
 // pruneExpiredFailuresLocked removes expired negative-cache entries.
 // Caller must hold d.mu for writing.
-func (d *DynamicApp) pruneExpiredFailuresLocked(now time.Time) <span class="cov6" title="76">{
+func (d *DynamicApp) pruneExpiredFailuresLocked(now time.Time) <span class="cov5" title="79">{
         for key, f := range d.failed </span><span class="cov0" title="0">{
                 if !now.Before(f.expiresAt) </span><span class="cov0" title="0">{
                         delete(d.failed, key)
@@ -3060,7 +3336,7 @@ func (d *DynamicApp) pruneExpiredFailuresLocked(now time.Time) <span class="cov6
 func (d *DynamicApp) rememberFailedCreateLocked(key string, err error) <span class="cov2" title="3">{
         now := time.Now()
         d.pruneExpiredFailuresLocked(now)
-        d.failed[key] = failedAppCreate{err: err, expiresAt: now.Add(dynamicCreateFailureTTL)}
+        d.failed[key] = failedAppCreate{err: err, expiresAt: now.Add(d.limits.FailureTTL)}
 }</span>
 
 // resolve uses the Caddy replacer from the request context to substitute
@@ -3085,7 +3361,7 @@ func (d *DynamicApp) resolve(r *http.Request) (key, module, dir, venv string, en
                 }</span>
         }
 
-        <span class="cov5" title="58">key = module + "|" + dir + "|" + venv + "|" + strings.Join(envFiles, ",") + "|" + envVarsCacheKey(envVars)
+        <span class="cov5" title="58">key = dynamicAppCacheKey(module, dir, venv, envFiles, envVars)
         return</span>
 }
 
@@ -3093,62 +3369,74 @@ func (d *DynamicApp) resolve(r *http.Request) (key, module, dir, venv string, en
 // using the factory if it doesn't exist yet. The factory runs outside the
 // exclusive lock so a slow or indefinite start_timeout for one tenant cannot
 // stall other dynamic keys (same pattern as AutoreloadableApp.reload).
-func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []string, envVars map[string]string) (AppServer, error) <span class="cov6" title="123">{
+func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []string, envVars map[string]string) (AppServer, error) <span class="cov5" title="125">{
         if err := validateResolvedValues(module, dir, venv); err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov6" title="123">if err := validateResolvedEnvConfig(dir, envFiles); err != nil </span><span class="cov0" title="0">{
+        <span class="cov5" title="125">if err := validateResolvedEnvConfig(dir, envFiles); err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov6" title="123">for name, value := range envVars </span><span class="cov0" title="0">{
+        <span class="cov5" title="125">for name, value := range envVars </span><span class="cov0" title="0">{
                 if containsPlaceholder(value) </span><span class="cov0" title="0">{
                         return nil, fmt.Errorf("env_var %q contains unresolved placeholder", name)
                 }</span>
         }
 
-        <span class="cov6" title="123">d.mu.RLock()
+        <span class="cov5" title="125">d.mu.RLock()
         if d.closed </span><span class="cov0" title="0">{
                 d.mu.RUnlock()
                 return nil, errors.New("dynamic app shutting down")
         }</span>
-        <span class="cov6" title="123">app, ok := d.apps[key]
-        if ok </span><span class="cov5" title="49">{
+        <span class="cov5" title="125">app, ok := d.apps[key]
+        if ok </span><span class="cov4" title="48">{
                 d.mu.RUnlock()
                 return app, nil
         }</span>
-        <span class="cov6" title="74">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov1" title="1">{
+        <span class="cov5" title="77">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov1" title="1">{
                 err := f.err
                 d.mu.RUnlock()
                 return nil, err
         }</span>
-        <span class="cov6" title="73">d.mu.RUnlock()
+        <span class="cov5" title="76">d.mu.RUnlock()
 
         d.mu.Lock()
         if d.closed </span><span class="cov0" title="0">{
                 d.mu.Unlock()
                 return nil, errors.New("dynamic app shutting down")
         }</span>
-        <span class="cov6" title="73">d.pruneExpiredFailuresLocked(time.Now())
+        <span class="cov5" title="76">d.pruneExpiredFailuresLocked(time.Now())
         app, ok = d.apps[key]
-        if ok </span><span class="cov0" title="0">{
+        if ok </span><span class="cov1" title="1">{
                 d.mu.Unlock()
                 return app, nil
         }</span>
-        <span class="cov6" title="73">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
+        <span class="cov5" title="75">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
                 err := f.err
                 d.mu.Unlock()
                 return nil, err
         }</span>
-        <span class="cov6" title="73">if c, creating := d.inflight[key]; creating </span><span class="cov5" title="50">{
+        <span class="cov5" title="75">if c, creating := d.inflight[key]; creating </span><span class="cov4" title="50">{
                 d.mu.Unlock()
                 &lt;-c.done
                 return c.app, c.err
         }</span>
-        <span class="cov4" title="23">c := &amp;appCreate{done: make(chan struct{})}
+        <span class="cov4" title="25">if len(d.apps)+d.pendingCreateCountLocked() &gt;= d.limits.MaxApps </span><span class="cov1" title="1">{
+                d.mu.Unlock()
+                return nil, ErrDynamicAppCapacity
+        }</span>
+        <span class="cov4" title="24">select </span>{
+        case d.createSem &lt;- struct{}{}:<span class="cov4" title="24"></span>
+        default:<span class="cov0" title="0">
+                d.mu.Unlock()
+                return nil, ErrDynamicCreateLimit</span>
+        }
+        <span class="cov4" title="24">c := &amp;appCreate{done: make(chan struct{})}
         d.inflight[key] = c
         d.mu.Unlock()
 
-        d.logger.Info("dynamically importing python app",
+        releaseCreate := func() </span><span class="cov4" title="24">{ &lt;-d.createSem }</span>
+
+        <span class="cov4" title="24">d.logger.Info("dynamically importing python app",
                 zap.String("module", module),
                 zap.String("working_dir", dir),
                 zap.String("venv", venv),
@@ -3157,9 +3445,10 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
         // Factory runs outside the lock; if it panics, still remove the inflight
         // entry and close done so waiters and Cleanup cannot hang forever.
         var err error
-        func() </span><span class="cov4" title="23">{
-                defer func() </span><span class="cov4" title="23">{
+        func() </span><span class="cov4" title="24">{
+                defer func() </span><span class="cov4" title="24">{
                         if r := recover(); r != nil </span><span class="cov0" title="0">{
+                                releaseCreate()
                                 d.mu.Lock()
                                 delete(d.inflight, key)
                                 c.app = nil
@@ -3170,10 +3459,12 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
                                 panic(r)</span>
                         }
                 }()
-                <span class="cov4" title="23">app, err = d.factory(module, dir, venv, cloneEnvFiles(envFiles), cloneEnvVars(envVars))</span>
+                <span class="cov4" title="24">app, err = d.factory(module, dir, venv, cloneEnvFiles(envFiles), cloneEnvVars(envVars))</span>
         }()
 
-        <span class="cov4" title="23">d.mu.Lock()
+        <span class="cov4" title="24">releaseCreate()
+
+        d.mu.Lock()
         delete(d.inflight, key)
         if d.closed </span><span class="cov0" title="0">{
                 d.mu.Unlock()
@@ -3188,7 +3479,7 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
                 close(c.done)
                 return nil, err</span>
         }
-        <span class="cov4" title="23">if err == nil </span><span class="cov4" title="20">{
+        <span class="cov4" title="24">if err == nil </span><span class="cov4" title="21">{
                 delete(d.failed, key)
                 d.apps[key] = app
                 if d.autoreload &amp;&amp; dir != "" </span><span class="cov0" title="0">{
@@ -3197,7 +3488,7 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
         } else<span class="cov2" title="3"> {
                 d.rememberFailedCreateLocked(key, err)
         }</span>
-        <span class="cov4" title="23">c.app = app
+        <span class="cov4" title="24">c.app = app
         c.err = err
         close(c.done)
         d.mu.Unlock()
@@ -3293,6 +3584,15 @@ func (d *DynamicApp) watchForChanges() <span class="cov1" title="1">{
         }
 }
 
+func (d *DynamicApp) cancelPendingCleanups() <span class="cov2" title="7">{
+        d.cleanupMu.Lock()
+        for _, cancel := range d.pendingCleanups </span><span class="cov0" title="0">{
+                cancel()
+        }</span>
+        <span class="cov2" title="7">d.pendingCleanups = nil
+        d.cleanupMu.Unlock()</span>
+}
+
 // reloadDir evicts all apps associated with the given directory and
 // cleans them up after a grace period.
 func (d *DynamicApp) reloadDir(absDir string) <span class="cov0" title="0">{
@@ -3321,20 +3621,37 @@ func (d *DynamicApp) reloadDir(absDir string) <span class="cov0" title="0">{
 
         d.mu.Unlock()
 
+        d.cancelPendingCleanups()
+
         d.logger.Info("dynamic python apps evicted, will reimport on next request",
                 zap.String("working_dir", absDir),
                 zap.Int("apps_evicted", len(oldApps)),
         )
 
         if len(oldApps) &gt; 0 </span><span class="cov0" title="0">{
+                ctx, cancel := context.WithCancel(context.Background())
+                d.cleanupMu.Lock()
+                d.pendingCleanups = append(d.pendingCleanups, cancel)
+                d.cleanupMu.Unlock()
                 go func() </span><span class="cov0" title="0">{
-                        time.Sleep(10 * time.Second)
-                        for _, app := range oldApps </span><span class="cov0" title="0">{
-                                if err := app.Cleanup(); err != nil </span><span class="cov0" title="0">{
-                                        d.logger.Error("failed to cleanup old dynamic app",
-                                                zap.Error(err),
-                                        )
-                                }</span>
+                        defer cancel()
+                        select </span>{
+                        case &lt;-time.After(10 * time.Second):<span class="cov0" title="0">
+                                for _, app := range oldApps </span><span class="cov0" title="0">{
+                                        if err := app.Cleanup(); err != nil </span><span class="cov0" title="0">{
+                                                d.logger.Error("failed to cleanup old dynamic app",
+                                                        zap.Error(err),
+                                                )
+                                        }</span>
+                                }
+                        case &lt;-ctx.Done():<span class="cov0" title="0">
+                                for _, app := range oldApps </span><span class="cov0" title="0">{
+                                        if err := app.Cleanup(); err != nil </span><span class="cov0" title="0">{
+                                                d.logger.Error("failed to cleanup cancelled dynamic app",
+                                                        zap.Error(err),
+                                                )
+                                        }</span>
+                                }
                         }
                 }()
         }
@@ -3342,11 +3659,15 @@ func (d *DynamicApp) reloadDir(absDir string) <span class="cov0" title="0">{
 
 // HandleRequest resolves placeholders from the request, gets or creates the
 // appropriate app, and forwards the request.
-func (d *DynamicApp) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov5" title="54">{
+func (d *DynamicApp) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov4" title="54">{
         key, module, dir, venv, envFiles, envVars := d.resolve(r)
         app, err := d.getOrCreateApp(key, module, dir, venv, envFiles, envVars)
         if err != nil </span><span class="cov1" title="2">{
-                if d.autoreload &amp;&amp; d.exitOnReloadFailure != nil </span><span class="cov1" title="1">{
+                if errors.Is(err, ErrDynamicAppCapacity) || errors.Is(err, ErrDynamicCreateLimit) </span><span class="cov0" title="0">{
+                        http.Error(w, err.Error(), http.StatusServiceUnavailable)
+                        return nil
+                }</span>
+                <span class="cov1" title="2">if d.autoreload &amp;&amp; d.exitOnReloadFailure != nil </span><span class="cov1" title="1">{
                         d.logger.Error("failed to load python app (autoreload); terminating",
                                 zap.String("module", module),
                                 zap.String("working_dir", dir),
@@ -3356,11 +3677,11 @@ func (d *DynamicApp) HandleRequest(w http.ResponseWriter, r *http.Request) error
                 }</span>
                 <span class="cov1" title="2">return err</span>
         }
-        <span class="cov5" title="52">return app.HandleRequest(w, r)</span>
+        <span class="cov4" title="52">return app.HandleRequest(w, r)</span>
 }
 
 // Cleanup frees all dynamically created apps and stops the autoreload watcher.
-func (d *DynamicApp) Cleanup() error <span class="cov3" title="6">{
+func (d *DynamicApp) Cleanup() error <span class="cov2" title="7">{
         d.mu.Lock()
         d.closed = true
         for len(d.inflight) &gt; 0 </span><span class="cov0" title="0">{
@@ -3375,19 +3696,25 @@ func (d *DynamicApp) Cleanup() error <span class="cov3" title="6">{
                 <span class="cov0" title="0">d.mu.Lock()</span>
         }
 
-        <span class="cov3" title="6">if d.autoreload &amp;&amp; d.stopCh != nil </span><span class="cov1" title="1">{
-                close(d.stopCh)
+        <span class="cov2" title="7">d.stopOnce.Do(func() </span><span class="cov2" title="7">{
+                if d.autoreload &amp;&amp; d.stopCh != nil </span><span class="cov1" title="1">{
+                        close(d.stopCh)
+                }</span>
+        })
+        <span class="cov2" title="7">if d.autoreload &amp;&amp; d.watcher != nil </span><span class="cov1" title="1">{
                 d.watcher.Close()
         }</span>
 
-        <span class="cov3" title="6">var errs []error
-        for key, app := range d.apps </span><span class="cov2" title="4">{
+        <span class="cov2" title="7">d.cancelPendingCleanups()
+
+        var errs []error
+        for key, app := range d.apps </span><span class="cov2" title="5">{
                 if err := app.Cleanup(); err != nil </span><span class="cov1" title="2">{
                         errs = append(errs, err)
                 }</span>
-                <span class="cov2" title="4">delete(d.apps, key)</span>
+                <span class="cov2" title="5">delete(d.apps, key)</span>
         }
-        <span class="cov3" title="6">d.failed = make(map[string]failedAppCreate)
+        <span class="cov2" title="7">d.failed = make(map[string]failedAppCreate)
         d.mu.Unlock()
         return errors.Join(errs...)</span>
 }
@@ -3428,7 +3755,7 @@ func validateEnvVarName(name string) error <span class="cov5" title="24">{
         if !validEnvVarName.MatchString(name) </span><span class="cov1" title="1">{
                 return fmt.Errorf("must match [A-Za-z_][A-Za-z0-9_]*")
         }</span>
-        <span class="cov4" title="23">if name == "PYTHONUNBUFFERED" || strings.HasPrefix(name, "CADDYSNAKE_") </span><span class="cov3" title="6">{
+        <span class="cov5" title="23">if name == "PYTHONUNBUFFERED" || strings.HasPrefix(name, "CADDYSNAKE_") </span><span class="cov3" title="6">{
                 return fmt.Errorf("reserved environment variable name")
         }</span>
         <span class="cov4" title="17">if _, bad := dangerousEnvVarNames[name]; bad </span><span class="cov2" title="4">{
@@ -3441,13 +3768,13 @@ func validateEnvVarName(name string) error <span class="cov5" title="24">{
         <span class="cov4" title="13">return nil</span>
 }
 
-func validateEnvVars(envVars map[string]string) error <span class="cov4" title="11">{
+func validateEnvVars(envVars map[string]string) error <span class="cov3" title="7">{
         for name := range envVars </span><span class="cov1" title="1">{
                 if err := validateEnvVarName(name); err != nil </span><span class="cov1" title="1">{
                         return fmt.Errorf("invalid env_var name %q: %w", name, err)
                 }</span>
         }
-        <span class="cov3" title="10">return nil</span>
+        <span class="cov3" title="6">return nil</span>
 }
 
 func envMapContainsPlaceholder(envVars map[string]string) bool <span class="cov3" title="5">{
@@ -3468,8 +3795,8 @@ func envFilesContainPlaceholder(paths []string) bool <span class="cov3" title="5
         <span class="cov3" title="5">return false</span>
 }
 
-func cloneEnvVars(src map[string]string) map[string]string <span class="cov7" title="116">{
-        if len(src) == 0 </span><span class="cov7" title="116">{
+func cloneEnvVars(src map[string]string) map[string]string <span class="cov7" title="118">{
+        if len(src) == 0 </span><span class="cov7" title="118">{
                 return nil
         }</span>
         <span class="cov0" title="0">dst := make(map[string]string, len(src))
@@ -3479,8 +3806,8 @@ func cloneEnvVars(src map[string]string) map[string]string <span class="cov7" ti
         <span class="cov0" title="0">return dst</span>
 }
 
-func cloneEnvFiles(src []string) []string <span class="cov7" title="116">{
-        if len(src) == 0 </span><span class="cov7" title="116">{
+func cloneEnvFiles(src []string) []string <span class="cov7" title="118">{
+        if len(src) == 0 </span><span class="cov7" title="118">{
                 return nil
         }</span>
         <span class="cov0" title="0">dst := make([]string, len(src))
@@ -3568,11 +3895,11 @@ func parseEnvFile(path string) (map[string]string, error) <span class="cov3" tit
                 if !ok </span><span class="cov1" title="1">{
                         return nil, fmt.Errorf("%s:%d: invalid line (expected KEY=VALUE)", path, lineNum)
                 }</span>
-                <span class="cov3" title="10">key = strings.TrimSpace(key)
+                <span class="cov4" title="10">key = strings.TrimSpace(key)
                 if key == "" </span><span class="cov0" title="0">{
                         return nil, fmt.Errorf("%s:%d: empty variable name", path, lineNum)
                 }</span>
-                <span class="cov3" title="10">if err := validateEnvVarName(key); err != nil </span><span class="cov1" title="2">{
+                <span class="cov4" title="10">if err := validateEnvVarName(key); err != nil </span><span class="cov1" title="2">{
                         return nil, fmt.Errorf("%s:%d: invalid variable name %q: %w", path, lineNum, key, err)
                 }</span>
                 <span class="cov3" title="8">value = strings.TrimSpace(value)
@@ -3590,7 +3917,7 @@ func parseEnvFile(path string) (map[string]string, error) <span class="cov3" tit
         <span class="cov2" title="3">return vars, nil</span>
 }
 
-func loadEnvFiles(workingDir string, paths []string) (map[string]string, error) <span class="cov3" title="10">{
+func loadEnvFiles(workingDir string, paths []string) (map[string]string, error) <span class="cov4" title="10">{
         merged := make(map[string]string)
         for _, p := range paths </span><span class="cov1" title="2">{
                 if p == "" </span><span class="cov0" title="0">{
@@ -3618,878 +3945,75 @@ func loadEnvFiles(workingDir string, paths []string) (map[string]string, error) 
                         merged[k] = v
                 }</span>
         }
-        <span class="cov3" title="10">return merged, nil</span>
+        <span class="cov4" title="10">return merged, nil</span>
 }
 
-func parseEnvSlice(base []string) map[string]string <span class="cov4" title="15">{
+func parseEnvSlice(base []string) map[string]string <span class="cov4" title="13">{
         m := make(map[string]string, len(base))
-        for _, entry := range base </span><span class="cov9" title="1171">{
+        for _, entry := range base </span><span class="cov9" title="956">{
                 key, value, ok := strings.Cut(entry, "=")
                 if !ok </span><span class="cov0" title="0">{
                         continue</span>
                 }
-                <span class="cov9" title="1171">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
+                <span class="cov9" title="956">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
                         key = key[:idx]
                 }</span>
-                <span class="cov9" title="1171">m[key] = value</span>
+                <span class="cov9" title="956">m[key] = value</span>
         }
-        <span class="cov4" title="15">return m</span>
+        <span class="cov4" title="13">return m</span>
 }
 
-func envMapToSlice(m map[string]string) []string <span class="cov4" title="12">{
+func envMapToSlice(m map[string]string) []string <span class="cov4" title="10">{
         out := make([]string, 0, len(m))
-        for k, v := range m </span><span class="cov10" title="1204">{
+        for k, v := range m </span><span class="cov10" title="985">{
                 out = append(out, k+"="+v)
         }</span>
-        <span class="cov4" title="12">return out</span>
+        <span class="cov4" title="10">return out</span>
 }
 
 // buildWorkerEnv merges environment variables with precedence:
 // base (process env) &lt; fileVars &lt; inlineVars &lt; extra (internal vars).
-func buildWorkerEnv(base []string, fileVars, inlineVars map[string]string, extra ...string) []string <span class="cov4" title="12">{
+func buildWorkerEnv(base []string, fileVars, inlineVars map[string]string, extra ...string) []string <span class="cov4" title="10">{
         merged := parseEnvSlice(base)
         for k, v := range fileVars </span><span class="cov1" title="2">{
                 merged[k] = v
         }</span>
-        <span class="cov4" title="12">for k, v := range inlineVars </span><span class="cov2" title="4">{
+        <span class="cov4" title="10">for k, v := range inlineVars </span><span class="cov2" title="3">{
                 merged[k] = v
         }</span>
-        <span class="cov4" title="12">for _, entry := range extra </span><span class="cov5" title="42">{
+        <span class="cov4" title="10">for _, entry := range extra </span><span class="cov5" title="40">{
                 key, value, ok := strings.Cut(entry, "=")
                 if !ok </span><span class="cov0" title="0">{
                         continue</span>
                 }
-                <span class="cov5" title="42">merged[key] = value</span>
+                <span class="cov5" title="40">merged[key] = value</span>
         }
-        <span class="cov4" title="12">return envMapToSlice(merged)</span>
+        <span class="cov4" title="10">return envMapToSlice(merged)</span>
 }
 
-func workerInternalEnv(iface, cacheAddr, workerID string) []string <span class="cov4" title="13">{
+func workerInternalEnv(iface, cacheAddr, cacheToken, workerID, workerToken string) []string <span class="cov4" title="11">{
         extra := []string{"PYTHONUNBUFFERED=1"}
-        if cacheAddr != "" </span><span class="cov3" title="8">{
+        if cacheAddr != "" </span><span class="cov3" title="6">{
                 extra = append(extra,
                         EnvCaddysnakeCacheAddr+"="+cacheAddr,
                         EnvCaddysnakeWorkerInterface+"="+iface,
                         EnvCaddysnakeCacheTimeoutSeconds+"="+strconv.Itoa(DefaultCacheClientTimeoutSec),
                 )
-                if workerID != "" </span><span class="cov3" title="8">{
+                if cacheToken != "" </span><span class="cov0" title="0">{
+                        extra = append(extra, EnvCaddysnakeCacheToken+"="+cacheToken)
+                }</span>
+                <span class="cov3" title="6">if workerID != "" </span><span class="cov3" title="6">{
                         extra = append(extra, EnvCaddysnakeWorkerID+"="+workerID)
                 }</span>
         }
-        <span class="cov4" title="13">return extra</span>
+        <span class="cov4" title="11">if workerToken != "" </span><span class="cov4" title="10">{
+                extra = append(extra, EnvCaddysnakeWorkerToken+"="+workerToken)
+        }</span>
+        <span class="cov4" title="11">return extra</span>
 }
 </pre>
 		
-		<pre class="file" id="file5" style="display: none">package caddysnake
-
-import (
-        "context"
-        "fmt"
-        "net"
-        "os"
-        "strings"
-        "time"
-
-        "github.com/caddyserver/caddy/v2/caddyconfig/caddyfile"
-        "go.uber.org/zap"
-)
-
-const (
-        isolationBackendNone   = "none"
-        isolationBackendDocker = "docker"
-
-        envCaddysnakeWorkerTCP = "CADDYSNAKE_WORKER_TCP"
-)
-
-// IsolationConfig selects how Python workers are run.
-type IsolationConfig struct {
-        Backend string                 `json:"backend,omitempty"`
-        Docker  *DockerIsolationConfig `json:"docker,omitempty"`
-}
-
-// DockerIsolationConfig configures the Docker isolation backend.
-type DockerIsolationConfig struct {
-        Image      string           `json:"image,omitempty"`
-        Network    string           `json:"network,omitempty"`
-        DockerHost string           `json:"docker_host,omitempty"`
-        Memory     string           `json:"memory,omitempty"`
-        CPUs       string           `json:"cpus,omitempty"`
-        ReadOnly   bool             `json:"read_only,omitempty"`
-        Mounts     []IsolationMount `json:"mounts,omitempty"`
-}
-
-// IsolationMount is an extra bind mount for Docker workers.
-type IsolationMount struct {
-        Host      string `json:"host"`
-        Container string `json:"container"`
-        Mode      string `json:"mode,omitempty"` // ro or rw
-}
-
-func (ic *IsolationConfig) effectiveBackend() string <span class="cov9" title="17">{
-        if ic == nil || ic.Backend == "" </span><span class="cov3" title="2">{
-                return isolationBackendNone
-        }</span>
-        <span class="cov9" title="15">return ic.Backend</span>
-}
-
-func (ic *IsolationConfig) usesDocker() bool <span class="cov5" title="4">{
-        return ic != nil &amp;&amp; ic.effectiveBackend() == isolationBackendDocker
-}</span>
-
-func (ic *IsolationConfig) validate() error <span class="cov6" title="7">{
-        if ic == nil </span><span class="cov1" title="1">{
-                return nil
-        }</span>
-        <span class="cov6" title="6">switch ic.effectiveBackend() </span>{
-        case isolationBackendNone:<span class="cov0" title="0">
-                return nil</span>
-        case isolationBackendDocker:<span class="cov5" title="5">
-                if ic.Docker == nil || strings.TrimSpace(ic.Docker.Image) == "" </span><span class="cov3" title="2">{
-                        return fmt.Errorf("isolation docker requires image")
-                }</span>
-                <span class="cov4" title="3">for i, m := range ic.Docker.Mounts </span><span class="cov3" title="2">{
-                        if strings.TrimSpace(m.Host) == "" || strings.TrimSpace(m.Container) == "" </span><span class="cov1" title="1">{
-                                return fmt.Errorf("isolation docker mount %d requires host and container paths", i)
-                        }</span>
-                        <span class="cov1" title="1">mode := strings.ToLower(strings.TrimSpace(m.Mode))
-                        if mode != "" &amp;&amp; mode != "ro" &amp;&amp; mode != "rw" </span><span class="cov1" title="1">{
-                                return fmt.Errorf("isolation docker mount %d mode must be ro or rw", i)
-                        }</span>
-                }
-                <span class="cov1" title="1">return nil</span>
-        default:<span class="cov1" title="1">
-                return fmt.Errorf("unknown isolation backend %q", ic.Backend)</span>
-        }
-}
-
-func (m *CaddySnake) validateIsolation() error <span class="cov8" title="10">{
-        if m.Isolation == nil </span><span class="cov6" title="6">{
-                return nil
-        }</span>
-        <span class="cov5" title="4">return m.Isolation.validate()</span>
-}
-
-func parseIsolationCaddyfile(d *caddyfile.Dispenser, ic **IsolationConfig) error <span class="cov4" title="3">{
-        var backend string
-        if !d.Args(&amp;backend) </span><span class="cov0" title="0">{
-                return d.Errf("expected isolation backend or 'none'")
-        }</span>
-        <span class="cov4" title="3">backend = strings.ToLower(strings.TrimSpace(backend))
-        if backend == isolationBackendNone </span><span class="cov1" title="1">{
-                *ic = &amp;IsolationConfig{Backend: isolationBackendNone}
-                return nil
-        }</span>
-        <span class="cov3" title="2">cfg := &amp;IsolationConfig{Backend: backend}
-        switch backend </span>{
-        case isolationBackendDocker:<span class="cov3" title="2">
-                cfg.Docker = &amp;DockerIsolationConfig{}
-                for sub := d.Nesting(); d.NextBlock(sub); </span><span class="cov8" title="11">{
-                        switch d.Val() </span>{
-                        case "image":<span class="cov3" title="2">
-                                if !d.Args(&amp;cfg.Docker.Image) </span><span class="cov0" title="0">{
-                                        return d.Errf("expected exactly one argument for image")
-                                }</span>
-                        case "network":<span class="cov3" title="2">
-                                if !d.Args(&amp;cfg.Docker.Network) </span><span class="cov0" title="0">{
-                                        return d.Errf("expected exactly one argument for network")
-                                }</span>
-                        case "docker_host":<span class="cov1" title="1">
-                                if !d.Args(&amp;cfg.Docker.DockerHost) </span><span class="cov0" title="0">{
-                                        return d.Errf("expected exactly one argument for docker_host")
-                                }</span>
-                        case "memory":<span class="cov3" title="2">
-                                if !d.Args(&amp;cfg.Docker.Memory) </span><span class="cov0" title="0">{
-                                        return d.Errf("expected exactly one argument for memory")
-                                }</span>
-                        case "cpus":<span class="cov1" title="1">
-                                if !d.Args(&amp;cfg.Docker.CPUs) </span><span class="cov0" title="0">{
-                                        return d.Errf("expected exactly one argument for cpus")
-                                }</span>
-                        case "read_only":<span class="cov1" title="1">
-                                cfg.Docker.ReadOnly = true</span>
-                        case "mount":<span class="cov3" title="2">
-                                var host, container, mode string
-                                switch d.CountRemainingArgs() </span>{
-                                case 2:<span class="cov0" title="0">
-                                        if !d.Args(&amp;host, &amp;container) </span><span class="cov0" title="0">{
-                                                return d.ArgErr()
-                                        }</span>
-                                case 3:<span class="cov3" title="2">
-                                        if !d.Args(&amp;host, &amp;container, &amp;mode) </span><span class="cov0" title="0">{
-                                                return d.ArgErr()
-                                        }</span>
-                                default:<span class="cov0" title="0">
-                                        return d.Errf("expected two or three arguments for mount: host container [ro|rw]")</span>
-                                }
-                                <span class="cov3" title="2">cfg.Docker.Mounts = append(cfg.Docker.Mounts, IsolationMount{
-                                        Host:      host,
-                                        Container: container,
-                                        Mode:      mode,
-                                })</span>
-                        default:<span class="cov0" title="0">
-                                return d.Errf("unknown isolation docker subdirective: %s", d.Val())</span>
-                        }
-                }
-        default:<span class="cov0" title="0">
-                return d.Errf("unknown isolation backend %q", backend)</span>
-        }
-        <span class="cov3" title="2">*ic = cfg
-        return nil</span>
-}
-
-func cloneIsolationConfig(src *IsolationConfig) *IsolationConfig <span class="cov10" title="19">{
-        if src == nil </span><span class="cov9" title="18">{
-                return nil
-        }</span>
-        <span class="cov1" title="1">dst := *src
-        if src.Docker != nil </span><span class="cov1" title="1">{
-                docker := *src.Docker
-                if len(src.Docker.Mounts) &gt; 0 </span><span class="cov1" title="1">{
-                        docker.Mounts = append([]IsolationMount(nil), src.Docker.Mounts...)
-                }</span>
-                <span class="cov1" title="1">dst.Docker = &amp;docker</span>
-        }
-        <span class="cov1" title="1">return &amp;dst</span>
-}
-
-// WorkerSpec is the input to WorkerBackend.Start.
-type WorkerSpec struct {
-        Interface    string
-        App          string
-        WorkingDir   string
-        Venv         string
-        Lifespan     string
-        Runtime      string
-        PythonBin    string
-        ScriptPath   string
-        ScriptDir    string
-        EnvFiles     []string
-        EnvVars      map[string]string
-        InternalEnv  []string
-        WorkerID     string
-        CacheAddr    string
-        StartTimeout time.Duration
-        Isolation    *IsolationConfig
-        Logger       *zap.Logger
-}
-
-// WorkerHandle is a running isolated or local worker.
-type WorkerHandle interface {
-        DialNetwork() string
-        DialAddress() string
-        Exited() &lt;-chan error
-}
-
-// WorkerBackend starts and stops worker units.
-type WorkerBackend interface {
-        Start(ctx context.Context, spec WorkerSpec) (WorkerHandle, error)
-        Stop(handle WorkerHandle, grace time.Duration) error
-}
-
-func newWorkerBackend(isolation *IsolationConfig) (WorkerBackend, error) <span class="cov9" title="14">{
-        backend := isolationBackendNone
-        if isolation != nil </span><span class="cov5" title="4">{
-                backend = isolation.effectiveBackend()
-        }</span>
-        <span class="cov9" title="14">switch backend </span>{
-        case isolationBackendNone:<span class="cov8" title="11">
-                return processBackend{}, nil</span>
-        case isolationBackendDocker:<span class="cov3" title="2">
-                if isolation == nil || isolation.Docker == nil </span><span class="cov1" title="1">{
-                        return nil, fmt.Errorf("docker isolation config is required")
-                }</span>
-                <span class="cov1" title="1">return newDockerBackend(isolation.Docker)</span>
-        default:<span class="cov1" title="1">
-                return nil, fmt.Errorf("unsupported isolation backend %q", backend)</span>
-        }
-}
-
-func cacheAddrForContainer(cacheAddr string) string <span class="cov7" title="8">{
-        if cacheAddr == "" </span><span class="cov1" title="1">{
-                return ""
-        }</span>
-        <span class="cov6" title="7">if strings.HasPrefix(cacheAddr, cacheAddrUnixScheme) </span><span class="cov1" title="1">{
-                return cacheAddr
-        }</span>
-        <span class="cov6" title="6">host, port, err := net.SplitHostPort(cacheAddr)
-        if err != nil </span><span class="cov1" title="1">{
-                return cacheAddr
-        }</span>
-        <span class="cov5" title="5">if host == "127.0.0.1" || host == "localhost" </span><span class="cov5" title="4">{
-                return net.JoinHostPort("host.docker.internal", port)
-        }</span>
-        <span class="cov1" title="1">return cacheAddr</span>
-}
-
-func workerInternalEnvForIsolation(iface, cacheAddr, workerID string, isolated bool) []string <span class="cov8" title="11">{
-        addr := cacheAddr
-        if isolated </span><span class="cov1" title="1">{
-                addr = cacheAddrForContainer(cacheAddr)
-        }</span>
-        <span class="cov8" title="11">extra := workerInternalEnv(iface, addr, workerID)
-        if isolated </span><span class="cov1" title="1">{
-                extra = append(extra, envCaddysnakeWorkerTCP+"=1")
-        }</span>
-        <span class="cov8" title="11">return extra</span>
-}
-
-func buildWorkerEnvForIsolation(spec WorkerSpec, fileVars map[string]string) []string <span class="cov8" title="11">{
-        isolated := spec.Isolation != nil &amp;&amp; spec.Isolation.usesDocker()
-        internal := workerInternalEnvForIsolation(spec.Interface, spec.CacheAddr, spec.WorkerID, isolated)
-        if isolated </span><span class="cov1" title="1">{
-                return buildWorkerEnv(nil, fileVars, spec.EnvVars, internal...)
-        }</span>
-        <span class="cov8" title="10">return buildWorkerEnv(os.Environ(), fileVars, spec.EnvVars, internal...)</span>
-}
-
-func buildIsolationFromCLI(backend, image, network, dockerHost, memory, cpus string, readOnly bool) (*IsolationConfig, error) <span class="cov5" title="5">{
-        backend = strings.ToLower(strings.TrimSpace(backend))
-        if backend == "" </span><span class="cov1" title="1">{
-                return nil, nil
-        }</span>
-        <span class="cov5" title="4">cfg := &amp;IsolationConfig{Backend: backend}
-        switch backend </span>{
-        case isolationBackendNone:<span class="cov1" title="1">
-                return cfg, nil</span>
-        case isolationBackendDocker:<span class="cov3" title="2">
-                cfg.Docker = &amp;DockerIsolationConfig{
-                        Image:      strings.TrimSpace(image),
-                        Network:    strings.TrimSpace(network),
-                        DockerHost: strings.TrimSpace(dockerHost),
-                        Memory:     strings.TrimSpace(memory),
-                        CPUs:       strings.TrimSpace(cpus),
-                        ReadOnly:   readOnly,
-                }
-                if err := cfg.validate(); err != nil </span><span class="cov1" title="1">{
-                        return nil, err
-                }</span>
-                <span class="cov1" title="1">return cfg, nil</span>
-        default:<span class="cov1" title="1">
-                return nil, fmt.Errorf("invalid --isolation %q (want none or docker)", backend)</span>
-        }
-}
-</pre>
-		
-		<pre class="file" id="file6" style="display: none">package caddysnake
-
-import (
-        "context"
-        "crypto/rand"
-        "encoding/hex"
-        "fmt"
-        "os"
-        "os/exec"
-        "path/filepath"
-        "strconv"
-        "strings"
-        "time"
-)
-
-const (
-        dockerWorkerLabel      = "caddy-snake.worker"
-        dockerWorkerNamePrefix = "caddysnake-w-"
-)
-
-type dockerBackend struct {
-        cfg *DockerIsolationConfig
-}
-
-func newDockerBackend(cfg *DockerIsolationConfig) (WorkerBackend, error) <span class="cov5" title="3">{
-        if cfg == nil </span><span class="cov1" title="1">{
-                return nil, fmt.Errorf("docker isolation config is required")
-        }</span>
-        <span class="cov3" title="2">return dockerBackend{cfg: cfg}, nil</span>
-}
-
-type dockerWorkerHandle struct {
-        containerID string
-        portFile    string
-        portDir     string
-        dialNet     string
-        dialAddr    string
-        exited      chan error
-}
-
-func (b dockerBackend) Start(ctx context.Context, spec WorkerSpec) (WorkerHandle, error) <span class="cov0" title="0">{
-        logger := spec.Logger
-
-        portDir, err := os.MkdirTemp("", "caddysnake-docker-*")
-        if err != nil </span><span class="cov0" title="0">{
-                return nil, err
-        }</span>
-        <span class="cov0" title="0">if chErr := os.Chmod(portDir, 0o700); chErr != nil </span><span class="cov0" title="0">{
-                os.RemoveAll(portDir)
-                return nil, chErr
-        }</span>
-        <span class="cov0" title="0">portFileHost := filepath.Join(portDir, "worker.port")
-        containerPortPath := "/run/caddysnake/worker.port"
-
-        workingDir := spec.WorkingDir
-        if workingDir == "" </span><span class="cov0" title="0">{
-                workingDir, _ = os.Getwd()
-        }</span>
-        <span class="cov0" title="0">absWorkingDir, err := filepath.Abs(workingDir)
-        if err != nil </span><span class="cov0" title="0">{
-                os.RemoveAll(portDir)
-                return nil, err
-        }</span>
-
-        <span class="cov0" title="0">scriptDir := spec.ScriptDir
-        if scriptDir == "" </span><span class="cov0" title="0">{
-                scriptDir = filepath.Dir(spec.ScriptPath)
-        }</span>
-        <span class="cov0" title="0">absScriptDir, err := filepath.Abs(scriptDir)
-        if err != nil </span><span class="cov0" title="0">{
-                os.RemoveAll(portDir)
-                return nil, err
-        }</span>
-        <span class="cov0" title="0">scriptName := filepath.Base(spec.ScriptPath)
-        containerScriptPath := filepath.Join("/opt/caddysnake", scriptName)
-
-        pythonBin := spec.PythonBin
-        if pythonBin == "" </span><span class="cov0" title="0">{
-                pythonBin = "python3"
-        }</span>
-
-        <span class="cov0" title="0">args := []string{
-                "run", "-d", "--rm",
-                "--label", dockerWorkerLabel + "=true",
-                "--label", "caddy-snake.worker.id=" + spec.WorkerID,
-                "--name", dockerWorkerContainerName(spec.WorkerID),
-                "--add-host", "host.docker.internal:host-gateway",
-        }
-        network := strings.TrimSpace(b.cfg.Network)
-        if network != "" </span><span class="cov0" title="0">{
-                args = append(args, "--network", network)
-        }</span>
-        <span class="cov0" title="0">if b.cfg.ReadOnly </span><span class="cov0" title="0">{
-                args = append(args, "--read-only")
-        }</span>
-        <span class="cov0" title="0">if mem := strings.TrimSpace(b.cfg.Memory); mem != "" </span><span class="cov0" title="0">{
-                args = append(args, "--memory", mem)
-        }</span>
-        <span class="cov0" title="0">if cpus := strings.TrimSpace(b.cfg.CPUs); cpus != "" </span><span class="cov0" title="0">{
-                args = append(args, "--cpus", cpus)
-        }</span>
-
-        <span class="cov0" title="0">args = append(args,
-                "-v", absWorkingDir+":"+absWorkingDir+":rw",
-                "-v", absScriptDir+":/opt/caddysnake:ro",
-                "-v", portDir+":/run/caddysnake:rw",
-        )
-        if spec.Venv != "" </span><span class="cov0" title="0">{
-                absVenv, vErr := filepath.Abs(spec.Venv)
-                if vErr != nil </span><span class="cov0" title="0">{
-                        os.RemoveAll(portDir)
-                        return nil, vErr
-                }</span>
-                <span class="cov0" title="0">args = append(args, "-v", absVenv+":"+absVenv+":ro")
-                if strings.Contains(pythonBin, spec.Venv) </span><span class="cov0" title="0">{
-                        pythonBin = filepath.Join(absVenv, "bin", "python3")
-                }</span>
-        }
-        <span class="cov0" title="0">for _, m := range b.cfg.Mounts </span><span class="cov0" title="0">{
-                mode := strings.ToLower(strings.TrimSpace(m.Mode))
-                if mode == "" </span><span class="cov0" title="0">{
-                        mode = "ro"
-                }</span>
-                <span class="cov0" title="0">args = append(args, "-v", m.Host+":"+m.Container+":"+mode)</span>
-        }
-
-        <span class="cov0" title="0">fileVars, err := loadEnvFiles(spec.WorkingDir, spec.EnvFiles)
-        if err != nil </span><span class="cov0" title="0">{
-                os.RemoveAll(portDir)
-                return nil, err
-        }</span>
-        <span class="cov0" title="0">for _, entry := range buildWorkerEnvForIsolation(spec, fileVars) </span><span class="cov0" title="0">{
-                args = append(args, "-e", entry)
-        }</span>
-
-        <span class="cov0" title="0">runArgs := []string{
-                pythonBin,
-                containerScriptPath,
-                "--interface", spec.Interface,
-                "--app", spec.App,
-                "--socket", containerPortPath,
-        }
-        if absWorkingDir != "" </span><span class="cov0" title="0">{
-                runArgs = append(runArgs, "--working-dir", absWorkingDir)
-        }</span>
-        <span class="cov0" title="0">if spec.Venv != "" </span><span class="cov0" title="0">{
-                absVenv, _ := filepath.Abs(spec.Venv)
-                runArgs = append(runArgs, "--venv", absVenv)
-        }</span>
-        <span class="cov0" title="0">if spec.Lifespan != "" </span><span class="cov0" title="0">{
-                runArgs = append(runArgs, "--lifespan", spec.Lifespan)
-        }</span>
-        <span class="cov0" title="0">if spec.Runtime != "" </span><span class="cov0" title="0">{
-                runArgs = append(runArgs, "--runtime", spec.Runtime)
-        }</span>
-        <span class="cov0" title="0">args = append(args, strings.TrimSpace(b.cfg.Image))
-        args = append(args, runArgs...)
-
-        containerID, err := b.runDocker(ctx, args...)
-        if err != nil </span><span class="cov0" title="0">{
-                os.RemoveAll(portDir)
-                return nil, err
-        }</span>
-
-        <span class="cov0" title="0">exited := make(chan error, 1)
-        go func() </span><span class="cov0" title="0">{
-                exited &lt;- b.waitDocker(ctx, containerID)
-        }</span>()
-
-        <span class="cov0" title="0">timeout := effectiveStartTimeout(spec.StartTimeout)
-        port, err := waitForPortFile(portFileHost, timeout, exited, logger)
-        if err != nil </span><span class="cov0" title="0">{
-                _ = b.removeContainer(ctx, containerID)
-                os.RemoveAll(portDir)
-                return nil, fmt.Errorf("waiting for docker worker port file: %w", err)
-        }</span>
-
-        <span class="cov0" title="0">containerIP, err := b.containerIP(ctx, containerID)
-        if err != nil </span><span class="cov0" title="0">{
-                _ = b.removeContainer(ctx, containerID)
-                os.RemoveAll(portDir)
-                return nil, err
-        }</span>
-
-        <span class="cov0" title="0">return &amp;dockerWorkerHandle{
-                containerID: containerID,
-                portFile:    portFileHost,
-                portDir:     portDir,
-                dialNet:     "tcp",
-                dialAddr:    containerIP + ":" + strconv.Itoa(port),
-                exited:      exited,
-        }, nil</span>
-}
-
-func (h *dockerWorkerHandle) DialNetwork() string  <span class="cov1" title="1">{ return h.dialNet }</span>
-func (h *dockerWorkerHandle) DialAddress() string  <span class="cov1" title="1">{ return h.dialAddr }</span>
-func (h *dockerWorkerHandle) Exited() &lt;-chan error <span class="cov1" title="1">{ return h.exited }</span>
-
-func (b dockerBackend) Stop(handle WorkerHandle, grace time.Duration) error <span class="cov3" title="2">{
-        h, ok := handle.(*dockerWorkerHandle)
-        if !ok </span><span class="cov1" title="1">{
-                return fmt.Errorf("docker backend: invalid handle type")
-        }</span>
-        <span class="cov1" title="1">ctx, cancel := context.WithTimeout(context.Background(), grace+10*time.Second)
-        defer cancel()
-        _ = b.stopContainer(ctx, h.containerID, grace)
-        _ = b.removeContainer(ctx, h.containerID)
-        if h.portDir != "" </span><span class="cov1" title="1">{
-                _ = os.RemoveAll(h.portDir)
-        }</span>
-        <span class="cov1" title="1">return nil</span>
-}
-
-func dockerWorkerContainerName(workerID string) string <span class="cov1" title="1">{
-        buf := make([]byte, 4)
-        _, _ = rand.Read(buf)
-        return fmt.Sprintf("%s%s-%s", dockerWorkerNamePrefix, workerID, hex.EncodeToString(buf))
-}</span>
-
-func (b dockerBackend) dockerEnv() []string <span class="cov10" title="9">{
-        if host := strings.TrimSpace(b.cfg.DockerHost); host != "" </span><span class="cov1" title="1">{
-                return []string{"DOCKER_HOST=" + host}
-        }</span>
-        <span class="cov9" title="8">return nil</span>
-}
-
-func (b dockerBackend) runDocker(ctx context.Context, args ...string) (string, error) <span class="cov1" title="1">{
-        cmd := exec.CommandContext(ctx, "docker", args...)
-        cmd.Env = append(os.Environ(), b.dockerEnv()...)
-        out, err := cmd.CombinedOutput()
-        if err != nil </span><span class="cov0" title="0">{
-                prefix := "docker run"
-                if len(args) &gt; 0 </span><span class="cov0" title="0">{
-                        prefix = "docker " + args[0]
-                }</span>
-                <span class="cov0" title="0">return "", fmt.Errorf("%s: %w: %s", prefix, err, strings.TrimSpace(string(out)))</span>
-        }
-        <span class="cov1" title="1">return strings.TrimSpace(string(out)), nil</span>
-}
-
-func (b dockerBackend) waitDocker(ctx context.Context, containerID string) error <span class="cov1" title="1">{
-        cmd := exec.CommandContext(ctx, "docker", "wait", containerID)
-        cmd.Env = append(os.Environ(), b.dockerEnv()...)
-        out, err := cmd.CombinedOutput()
-        if err != nil </span><span class="cov1" title="1">{
-                return fmt.Errorf("docker wait: %w: %s", err, strings.TrimSpace(string(out)))
-        }</span>
-        <span class="cov0" title="0">code, convErr := strconv.Atoi(strings.TrimSpace(string(out)))
-        if convErr != nil || code != 0 </span><span class="cov0" title="0">{
-                return fmt.Errorf("docker container exited with code %s", strings.TrimSpace(string(out)))
-        }</span>
-        <span class="cov0" title="0">return nil</span>
-}
-
-func (b dockerBackend) stopContainer(ctx context.Context, containerID string, grace time.Duration) error <span class="cov3" title="2">{
-        secs := int(grace.Seconds())
-        if secs &lt; 1 </span><span class="cov0" title="0">{
-                secs = 1
-        }</span>
-        <span class="cov3" title="2">cmd := exec.CommandContext(ctx, "docker", "stop", "-t", strconv.Itoa(secs), containerID)
-        cmd.Env = append(os.Environ(), b.dockerEnv()...)
-        out, err := cmd.CombinedOutput()
-        if err != nil </span><span class="cov3" title="2">{
-                return fmt.Errorf("docker stop: %w: %s", err, strings.TrimSpace(string(out)))
-        }</span>
-        <span class="cov0" title="0">return nil</span>
-}
-
-func (b dockerBackend) removeContainer(ctx context.Context, containerID string) error <span class="cov3" title="2">{
-        cmd := exec.CommandContext(ctx, "docker", "rm", "-f", containerID)
-        cmd.Env = append(os.Environ(), b.dockerEnv()...)
-        out, err := cmd.CombinedOutput()
-        if err != nil </span><span class="cov0" title="0">{
-                msg := strings.TrimSpace(string(out))
-                if strings.Contains(msg, "No such container") </span><span class="cov0" title="0">{
-                        return nil
-                }</span>
-                <span class="cov0" title="0">return fmt.Errorf("docker rm: %w: %s", err, msg)</span>
-        }
-        <span class="cov3" title="2">return nil</span>
-}
-
-func (b dockerBackend) containerIP(ctx context.Context, containerID string) (string, error) <span class="cov1" title="1">{
-        cmd := exec.CommandContext(ctx, "docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", containerID)
-        cmd.Env = append(os.Environ(), b.dockerEnv()...)
-        out, err := cmd.CombinedOutput()
-        if err != nil </span><span class="cov1" title="1">{
-                return "", fmt.Errorf("docker inspect ip: %w: %s", err, strings.TrimSpace(string(out)))
-        }</span>
-        <span class="cov0" title="0">ip := strings.TrimSpace(string(out))
-        if ip == "" </span><span class="cov0" title="0">{
-                return "", fmt.Errorf("docker container %s has no IP address", containerID)
-        }</span>
-        <span class="cov0" title="0">return ip, nil</span>
-}
-
-// ListDockerWorkerContainers returns container IDs for caddy-snake worker containers.
-func ListDockerWorkerContainers(ctx context.Context, dockerHost string) ([]string, error) <span class="cov1" title="1">{
-        args := []string{"ps", "-aq", "--filter", "label=" + dockerWorkerLabel + "=true"}
-        cmd := exec.CommandContext(ctx, "docker", args...)
-        if strings.TrimSpace(dockerHost) != "" </span><span class="cov0" title="0">{
-                cmd.Env = append(os.Environ(), "DOCKER_HOST="+dockerHost)
-        }</span>
-        <span class="cov1" title="1">out, err := cmd.Output()
-        if err != nil </span><span class="cov0" title="0">{
-                return nil, err
-        }</span>
-        <span class="cov1" title="1">lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-        var ids []string
-        for _, line := range lines </span><span class="cov1" title="1">{
-                line = strings.TrimSpace(line)
-                if line != "" </span><span class="cov0" title="0">{
-                        ids = append(ids, line)
-                }</span>
-        }
-        <span class="cov1" title="1">return ids, nil</span>
-}
-</pre>
-		
-		<pre class="file" id="file7" style="display: none">package caddysnake
-
-import (
-        "context"
-        "fmt"
-        "os"
-        "os/exec"
-        "path/filepath"
-        "runtime"
-        "strconv"
-        "syscall"
-        "time"
-)
-
-type processBackend struct{}
-
-type processWorkerHandle struct {
-        cmd        *exec.Cmd
-        cmdWaitCh  chan error
-        dialNet    string
-        dialAddr   string
-        socketPath string
-        sockDir    string
-}
-
-func (processBackend) Start(ctx context.Context, spec WorkerSpec) (WorkerHandle, error) <span class="cov10" title="9">{
-        _ = ctx
-        logger := spec.Logger
-
-        var socket *os.File
-        var sockDir string
-        var err error
-        if runtime.GOOS == "windows" </span><span class="cov0" title="0">{
-                socket, err = os.CreateTemp("", "caddysnake-worker.port*")
-        }</span> else<span class="cov10" title="9"> {
-                sockDir, err = os.MkdirTemp("", "caddysnake-*")
-                if err != nil </span><span class="cov0" title="0">{
-                        return nil, err
-                }</span>
-                <span class="cov10" title="9">if chErr := os.Chmod(sockDir, 0o700); chErr != nil </span><span class="cov0" title="0">{
-                        os.RemoveAll(sockDir)
-                        return nil, chErr
-                }</span>
-                <span class="cov10" title="9">socket, err = os.Create(filepath.Join(sockDir, "worker.sock"))</span>
-        }
-        <span class="cov10" title="9">if err != nil </span><span class="cov0" title="0">{
-                if sockDir != "" </span><span class="cov0" title="0">{
-                        os.RemoveAll(sockDir)
-                }</span>
-                <span class="cov0" title="0">return nil, err</span>
-        }
-        <span class="cov10" title="9">path := socket.Name()
-        socket.Close()
-
-        dialNet := "unix"
-        dialAddr := path
-        useTCP := runtime.GOOS == "windows"
-        if useTCP </span><span class="cov0" title="0">{
-                dialNet = "tcp"
-                dialAddr = ""
-        }</span>
-
-        <span class="cov10" title="9">workingDir := spec.WorkingDir
-        if workingDir == "" </span><span class="cov0" title="0">{
-                workingDir, _ = os.Getwd()
-        }</span>
-
-        <span class="cov10" title="9">args := []string{
-                spec.ScriptPath,
-                "--interface", spec.Interface,
-                "--app", spec.App,
-                "--socket", path,
-        }
-        if workingDir != "" </span><span class="cov10" title="9">{
-                args = append(args, "--working-dir", workingDir)
-        }</span>
-        <span class="cov10" title="9">if spec.Venv != "" </span><span class="cov0" title="0">{
-                args = append(args, "--venv", spec.Venv)
-        }</span>
-        <span class="cov10" title="9">if spec.Lifespan != "" </span><span class="cov0" title="0">{
-                args = append(args, "--lifespan", spec.Lifespan)
-        }</span>
-        <span class="cov10" title="9">if spec.Runtime != "" </span><span class="cov10" title="9">{
-                args = append(args, "--runtime", spec.Runtime)
-        }</span>
-
-        <span class="cov10" title="9">fileVars, err := loadEnvFiles(spec.WorkingDir, spec.EnvFiles)
-        if err != nil </span><span class="cov0" title="0">{
-                if sockDir != "" </span><span class="cov0" title="0">{
-                        os.RemoveAll(sockDir)
-                }</span>
-                <span class="cov0" title="0">return nil, err</span>
-        }
-
-        <span class="cov10" title="9">cmd := exec.Command(spec.PythonBin, args...)
-        cmd.Stdout = os.Stdout
-        cmd.Stderr = os.Stderr
-        cmd.Env = buildWorkerEnvForIsolation(spec, fileVars)
-        setSysProcAttr(cmd)
-
-        if err := cmd.Start(); err != nil </span><span class="cov1" title="1">{
-                if sockDir != "" </span><span class="cov1" title="1">{
-                        os.RemoveAll(sockDir)
-                }</span>
-                <span class="cov1" title="1">os.Remove(path)
-                return nil, err</span>
-        }
-
-        <span class="cov9" title="8">cmdWaitCh := make(chan error, 1)
-        go func() </span><span class="cov9" title="8">{
-                cmdWaitCh &lt;- cmd.Wait()
-        }</span>()
-
-        <span class="cov9" title="8">timeout := effectiveStartTimeout(spec.StartTimeout)
-        if useTCP </span><span class="cov0" title="0">{
-                port, err := waitForPortFile(path, timeout, cmdWaitCh, logger)
-                if err != nil </span><span class="cov0" title="0">{
-                        _ = stopProcessWorker(cmd, cmdWaitCh, false)
-                        os.Remove(path)
-                        if sockDir != "" </span><span class="cov0" title="0">{
-                                os.RemoveAll(sockDir)
-                        }</span>
-                        <span class="cov0" title="0">return nil, fmt.Errorf("waiting for Python worker port file: %w", err)</span>
-                }
-                <span class="cov0" title="0">dialAddr = "127.0.0.1:" + strconv.Itoa(port)</span>
-        } else<span class="cov9" title="8"> if err := waitForUnixSocket(path, timeout, cmdWaitCh, logger); err != nil </span><span class="cov0" title="0">{
-                _ = stopProcessWorker(cmd, cmdWaitCh, false)
-                if sockDir != "" </span><span class="cov0" title="0">{
-                        os.RemoveAll(sockDir)
-                }</span>
-                <span class="cov0" title="0">return nil, fmt.Errorf("waiting for Python worker socket: %w", err)</span>
-        }
-
-        <span class="cov9" title="8">return &amp;processWorkerHandle{
-                cmd:        cmd,
-                cmdWaitCh:  cmdWaitCh,
-                dialNet:    dialNet,
-                dialAddr:   dialAddr,
-                socketPath: path,
-                sockDir:    sockDir,
-        }, nil</span>
-}
-
-func (h *processWorkerHandle) DialNetwork() string  <span class="cov9" title="8">{ return h.dialNet }</span>
-func (h *processWorkerHandle) DialAddress() string  <span class="cov9" title="8">{ return h.dialAddr }</span>
-func (h *processWorkerHandle) Exited() &lt;-chan error <span class="cov0" title="0">{ return h.cmdWaitCh }</span>
-
-func (processBackend) Stop(handle WorkerHandle, grace time.Duration) error <span class="cov8" title="7">{
-        h, ok := handle.(*processWorkerHandle)
-        if !ok </span><span class="cov0" title="0">{
-                return fmt.Errorf("process backend: invalid handle type")
-        }</span>
-        <span class="cov8" title="7">if h.cmd == nil || h.cmd.Process == nil </span><span class="cov0" title="0">{
-                return cleanupProcessHandlePaths(h)
-        }</span>
-        <span class="cov8" title="7">err := stopProcessWorker(h.cmd, h.cmdWaitCh, true)
-        if pathErr := cleanupProcessHandlePaths(h); pathErr != nil </span><span class="cov0" title="0">{
-                if err != nil </span><span class="cov0" title="0">{
-                        return fmt.Errorf("%w; %v", err, pathErr)
-                }</span>
-                <span class="cov0" title="0">return pathErr</span>
-        }
-        <span class="cov8" title="7">_ = grace
-        return err</span>
-}
-
-func stopProcessWorker(cmd *exec.Cmd, cmdWaitCh chan error, graceful bool) error <span class="cov8" title="7">{
-        if cmd == nil || cmd.Process == nil </span><span class="cov0" title="0">{
-                return nil
-        }</span>
-        <span class="cov8" title="7">if runtime.GOOS == "windows" || !graceful </span><span class="cov0" title="0">{
-                _ = cmd.Process.Kill()
-        }</span> else<span class="cov8" title="7"> {
-                _ = cmd.Process.Signal(syscall.SIGTERM)
-        }</span>
-        <span class="cov8" title="7">if cmdWaitCh != nil </span><span class="cov8" title="7">{
-                select </span>{
-                case &lt;-cmdWaitCh:<span class="cov8" title="7"></span>
-                case &lt;-time.After(5 * time.Second):<span class="cov0" title="0">
-                        _ = cmd.Process.Kill()
-                        &lt;-cmdWaitCh</span>
-                }
-        }
-        <span class="cov8" title="7">return nil</span>
-}
-
-func cleanupProcessHandlePaths(h *processWorkerHandle) error <span class="cov8" title="7">{
-        if h == nil </span><span class="cov0" title="0">{
-                return nil
-        }</span>
-        <span class="cov8" title="7">if h.socketPath != "" </span><span class="cov8" title="7">{
-                _ = os.Remove(h.socketPath)
-        }</span>
-        <span class="cov8" title="7">if h.sockDir != "" </span><span class="cov8" title="7">{
-                _ = os.RemoveAll(h.sockDir)
-        }</span>
-        <span class="cov8" title="7">return nil</span>
-}
-</pre>
-		
-		<pre class="file" id="file8" style="display: none">//go:build linux
+		<pre class="file" id="file5" style="display: none">//go:build linux
 
 package caddysnake
 
@@ -4505,7 +4029,7 @@ func setSysProcAttr(cmd *exec.Cmd) <span class="cov10" title="9">{
 }</span>
 </pre>
 		
-		<pre class="file" id="file9" style="display: none">package caddysnake
+		<pre class="file" id="file6" style="display: none">package caddysnake
 
 import (
         "context"
