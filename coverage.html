@@ -61,7 +61,7 @@
 				
 				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (69.8%)</option>
 				
-				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (54.5%)</option>
+				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (55.1%)</option>
 				
 				<option value="file4">github.com/mliezun/caddy-snake/env_file.go (77.9%)</option>
 				
@@ -927,7 +927,7 @@ func (ps *pubSub) channelLocked(name string) *pubSubChannel <span class="cov3" t
 }
 
 func (ps *pubSub) removeWaiter(ch *pubSubChannel, w *pubSubWaiter) <span class="cov3" title="4">{
-        for i, x := range ch.waiters </span><span class="cov3" title="5">{
+        for i, x := range ch.waiters </span><span class="cov3" title="4">{
                 if x == w </span><span class="cov3" title="4">{
                         ch.waiters = append(ch.waiters[:i], ch.waiters[i+1:]...)
                         return
@@ -2218,10 +2218,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov4" title="5">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov3" title="3">{
+        if b == nil </span><span class="cov3" title="4">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov2" title="2">return *b.(*[]byte)</span>
+        <span class="cov1" title="1">return *b.(*[]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov4" title="5">{
@@ -3066,7 +3066,7 @@ func NewDynamicApp(modulePattern, workingDir, venvPath string, envFilePatterns [
 
 // pruneExpiredFailuresLocked removes expired negative-cache entries.
 // Caller must hold d.mu for writing.
-func (d *DynamicApp) pruneExpiredFailuresLocked(now time.Time) <span class="cov6" title="81">{
+func (d *DynamicApp) pruneExpiredFailuresLocked(now time.Time) <span class="cov6" title="82">{
         for key, f := range d.failed </span><span class="cov0" title="0">{
                 if !now.Before(f.expiresAt) </span><span class="cov0" title="0">{
                         delete(d.failed, key)
@@ -3133,47 +3133,47 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
                 return nil, errors.New("dynamic app shutting down")
         }</span>
         <span class="cov6" title="128">app, ok := d.apps[key]
-        if ok </span><span class="cov5" title="49">{
+        if ok </span><span class="cov5" title="48">{
                 d.mu.RUnlock()
                 d.mu.Lock()
                 if d.closed </span><span class="cov0" title="0">{
                         d.mu.Unlock()
                         return nil, errors.New("dynamic app shutting down")
                 }</span>
-                <span class="cov5" title="49">if app2, still := d.apps[key]; still </span><span class="cov5" title="49">{
+                <span class="cov5" title="48">if app2, still := d.apps[key]; still </span><span class="cov5" title="48">{
                         d.lastUsed[key] = now
                         d.mu.Unlock()
                         return app2, nil
                 }</span>
                 <span class="cov0" title="0">d.mu.Unlock()</span>
                 // key disappeared between locks; fall through to create path
-        } else<span class="cov6" title="79"> {
+        } else<span class="cov6" title="80"> {
                 if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov1" title="1">{
                         err := f.err
                         d.mu.RUnlock()
                         return nil, err
                 }</span>
-                <span class="cov6" title="78">d.mu.RUnlock()</span>
+                <span class="cov6" title="79">d.mu.RUnlock()</span>
         }
 
-        <span class="cov6" title="78">d.mu.Lock()
+        <span class="cov6" title="79">d.mu.Lock()
         if d.closed </span><span class="cov0" title="0">{
                 d.mu.Unlock()
                 return nil, errors.New("dynamic app shutting down")
         }</span>
-        <span class="cov6" title="78">d.pruneExpiredFailuresLocked(time.Now())
+        <span class="cov6" title="79">d.pruneExpiredFailuresLocked(time.Now())
         app, ok = d.apps[key]
-        if ok </span><span class="cov0" title="0">{
+        if ok </span><span class="cov1" title="2">{
                 d.lastUsed[key] = now
                 d.mu.Unlock()
                 return app, nil
         }</span>
-        <span class="cov6" title="78">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
+        <span class="cov6" title="77">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
                 err := f.err
                 d.mu.Unlock()
                 return nil, err
         }</span>
-        <span class="cov6" title="78">if c, creating := d.inflight[key]; creating </span><span class="cov5" title="50">{
+        <span class="cov6" title="77">if c, creating := d.inflight[key]; creating </span><span class="cov5" title="49">{
                 d.mu.Unlock()
                 &lt;-c.done
                 return c.app, c.err
@@ -3276,7 +3276,7 @@ func (d *DynamicApp) makeRoomLocked(excludeKey string, now time.Time) []AppServe
                         if key == excludeKey || d.inUse[key] &gt; 0 </span><span class="cov0" title="0">{
                                 continue</span>
                         }
-                        <span class="cov1" title="2">if lruKey == "" || used.Before(lruTime) </span><span class="cov1" title="2">{
+                        <span class="cov1" title="2">if lruKey == "" || used.Before(lruTime) </span><span class="cov1" title="1">{
                                 lruKey = key
                                 lruTime = used
                         }</span>
@@ -3324,14 +3324,14 @@ func (d *DynamicApp) releaseApp(key string) <span class="cov5" title="52">{
         d.mu.Lock()
         defer d.mu.Unlock()
         n := d.inUse[key]
-        if n &lt;= 1 </span><span class="cov4" title="26">{
+        if n &lt;= 1 </span><span class="cov5" title="52">{
                 delete(d.inUse, key)
-                if _, ok := d.apps[key]; ok </span><span class="cov4" title="26">{
+                if _, ok := d.apps[key]; ok </span><span class="cov5" title="52">{
                         d.lastUsed[key] = d.now()
                 }</span>
-                <span class="cov4" title="26">return</span>
+                <span class="cov5" title="52">return</span>
         }
-        <span class="cov4" title="26">d.inUse[key] = n - 1</span>
+        <span class="cov0" title="0">d.inUse[key] = n - 1</span>
 }
 
 func (d *DynamicApp) untrackKeyLocked(absDir, key string) <span class="cov0" title="0">{
@@ -3398,8 +3398,8 @@ func (d *DynamicApp) watchForChanges() <span class="cov1" title="1">{
 
         for </span><span class="cov1" title="1">{
                 select </span>{
-                case event, ok := &lt;-d.watcher.Events:<span class="cov1" title="1">
-                        if !ok </span><span class="cov1" title="1">{
+                case event, ok := &lt;-d.watcher.Events:<span class="cov0" title="0">
+                        if !ok </span><span class="cov0" title="0">{
                                 return
                         }</span>
                         <span class="cov0" title="0">if !isPythonFileEvent(event) </span><span class="cov0" title="0">{
@@ -3444,11 +3444,11 @@ func (d *DynamicApp) watchForChanges() <span class="cov1" title="1">{
                                 return
                         }</span>
                         <span class="cov0" title="0">d.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-d.stopCh:<span class="cov0" title="0">
+                case &lt;-d.stopCh:<span class="cov1" title="1">
                         if debounceTimer != nil </span><span class="cov0" title="0">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov0" title="0">return</span>
+                        <span class="cov1" title="1">return</span>
                 }
         }
 }
@@ -3596,7 +3596,7 @@ func validateEnvVarName(name string) error <span class="cov5" title="24">{
         if !validEnvVarName.MatchString(name) </span><span class="cov1" title="1">{
                 return fmt.Errorf("must match [A-Za-z_][A-Za-z0-9_]*")
         }</span>
-        <span class="cov5" title="23">if name == "PYTHONUNBUFFERED" || strings.HasPrefix(name, "CADDYSNAKE_") </span><span class="cov3" title="6">{
+        <span class="cov4" title="23">if name == "PYTHONUNBUFFERED" || strings.HasPrefix(name, "CADDYSNAKE_") </span><span class="cov3" title="6">{
                 return fmt.Errorf("reserved environment variable name")
         }</span>
         <span class="cov4" title="17">if _, bad := dangerousEnvVarNames[name]; bad </span><span class="cov2" title="4">{
@@ -3791,22 +3791,22 @@ func loadEnvFiles(workingDir string, paths []string) (map[string]string, error) 
 
 func parseEnvSlice(base []string) map[string]string <span class="cov4" title="15">{
         m := make(map[string]string, len(base))
-        for _, entry := range base </span><span class="cov9" title="1061">{
+        for _, entry := range base </span><span class="cov9" title="1171">{
                 key, value, ok := strings.Cut(entry, "=")
                 if !ok </span><span class="cov0" title="0">{
                         continue</span>
                 }
-                <span class="cov9" title="1061">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
+                <span class="cov9" title="1171">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
                         key = key[:idx]
                 }</span>
-                <span class="cov9" title="1061">m[key] = value</span>
+                <span class="cov9" title="1171">m[key] = value</span>
         }
         <span class="cov4" title="15">return m</span>
 }
 
 func envMapToSlice(m map[string]string) []string <span class="cov4" title="12">{
         out := make([]string, 0, len(m))
-        for k, v := range m </span><span class="cov10" title="1094">{
+        for k, v := range m </span><span class="cov10" title="1204">{
                 out = append(out, k+"="+v)
         }</span>
         <span class="cov4" title="12">return out</span>
