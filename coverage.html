@@ -3066,7 +3066,7 @@ func NewDynamicApp(modulePattern, workingDir, venvPath string, envFilePatterns [
 
 // pruneExpiredFailuresLocked removes expired negative-cache entries.
 // Caller must hold d.mu for writing.
-func (d *DynamicApp) pruneExpiredFailuresLocked(now time.Time) <span class="cov6" title="82">{
+func (d *DynamicApp) pruneExpiredFailuresLocked(now time.Time) <span class="cov6" title="81">{
         for key, f := range d.failed </span><span class="cov0" title="0">{
                 if !now.Before(f.expiresAt) </span><span class="cov0" title="0">{
                         delete(d.failed, key)
@@ -3133,37 +3133,37 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
                 return nil, errors.New("dynamic app shutting down")
         }</span>
         <span class="cov6" title="128">app, ok := d.apps[key]
-        if ok </span><span class="cov5" title="48">{
+        if ok </span><span class="cov5" title="49">{
                 d.mu.RUnlock()
                 d.mu.Lock()
                 if d.closed </span><span class="cov0" title="0">{
                         d.mu.Unlock()
                         return nil, errors.New("dynamic app shutting down")
                 }</span>
-                <span class="cov5" title="48">if app2, still := d.apps[key]; still </span><span class="cov5" title="48">{
+                <span class="cov5" title="49">if app2, still := d.apps[key]; still </span><span class="cov5" title="49">{
                         d.lastUsed[key] = now
                         d.mu.Unlock()
                         return app2, nil
                 }</span>
                 <span class="cov0" title="0">d.mu.Unlock()</span>
                 // key disappeared between locks; fall through to create path
-        } else<span class="cov6" title="80"> {
+        } else<span class="cov6" title="79"> {
                 if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov1" title="1">{
                         err := f.err
                         d.mu.RUnlock()
                         return nil, err
                 }</span>
-                <span class="cov6" title="79">d.mu.RUnlock()</span>
+                <span class="cov6" title="78">d.mu.RUnlock()</span>
         }
 
-        <span class="cov6" title="79">d.mu.Lock()
+        <span class="cov6" title="78">d.mu.Lock()
         if d.closed </span><span class="cov0" title="0">{
                 d.mu.Unlock()
                 return nil, errors.New("dynamic app shutting down")
         }</span>
-        <span class="cov6" title="79">d.pruneExpiredFailuresLocked(time.Now())
+        <span class="cov6" title="78">d.pruneExpiredFailuresLocked(time.Now())
         app, ok = d.apps[key]
-        if ok </span><span class="cov1" title="2">{
+        if ok </span><span class="cov1" title="1">{
                 d.lastUsed[key] = now
                 d.mu.Unlock()
                 return app, nil
@@ -3259,11 +3259,11 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
 // requests are never evicted here. Caller holds d.mu.
 func (d *DynamicApp) makeRoomLocked(excludeKey string, now time.Time) []AppServer <span class="cov5" title="28">{
         var evicted []AppServer
-        for key, used := range d.lastUsed </span><span class="cov5" title="50">{
+        for key, used := range d.lastUsed </span><span class="cov5" title="37">{
                 if key == excludeKey || d.inUse[key] &gt; 0 </span><span class="cov0" title="0">{
                         continue</span>
                 }
-                <span class="cov5" title="50">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
+                <span class="cov5" title="37">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
                         if app := d.removeAppLocked(key); app != nil </span><span class="cov1" title="1">{
                                 evicted = append(evicted, app)
                         }</span>
@@ -3596,7 +3596,7 @@ func validateEnvVarName(name string) error <span class="cov5" title="24">{
         if !validEnvVarName.MatchString(name) </span><span class="cov1" title="1">{
                 return fmt.Errorf("must match [A-Za-z_][A-Za-z0-9_]*")
         }</span>
-        <span class="cov4" title="23">if name == "PYTHONUNBUFFERED" || strings.HasPrefix(name, "CADDYSNAKE_") </span><span class="cov3" title="6">{
+        <span class="cov5" title="23">if name == "PYTHONUNBUFFERED" || strings.HasPrefix(name, "CADDYSNAKE_") </span><span class="cov3" title="6">{
                 return fmt.Errorf("reserved environment variable name")
         }</span>
         <span class="cov4" title="17">if _, bad := dangerousEnvVarNames[name]; bad </span><span class="cov2" title="4">{
@@ -3791,22 +3791,22 @@ func loadEnvFiles(workingDir string, paths []string) (map[string]string, error) 
 
 func parseEnvSlice(base []string) map[string]string <span class="cov4" title="15">{
         m := make(map[string]string, len(base))
-        for _, entry := range base </span><span class="cov9" title="1171">{
+        for _, entry := range base </span><span class="cov9" title="1061">{
                 key, value, ok := strings.Cut(entry, "=")
                 if !ok </span><span class="cov0" title="0">{
                         continue</span>
                 }
-                <span class="cov9" title="1171">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
+                <span class="cov9" title="1061">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
                         key = key[:idx]
                 }</span>
-                <span class="cov9" title="1171">m[key] = value</span>
+                <span class="cov9" title="1061">m[key] = value</span>
         }
         <span class="cov4" title="15">return m</span>
 }
 
 func envMapToSlice(m map[string]string) []string <span class="cov4" title="12">{
         out := make([]string, 0, len(m))
-        for k, v := range m </span><span class="cov10" title="1204">{
+        for k, v := range m </span><span class="cov10" title="1094">{
                 out = append(out, k+"="+v)
         }</span>
         <span class="cov4" title="12">return out</span>
