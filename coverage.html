@@ -55,13 +55,13 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (82.0%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (84.0%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cache_server.go (73.2%)</option>
 				
 				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (69.6%)</option>
 				
-				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (61.6%)</option>
+				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (62.4%)</option>
 				
 				<option value="file4">github.com/mliezun/caddy-snake/env_file.go (77.9%)</option>
 				
@@ -111,21 +111,42 @@ import (
 
 // watchDirRecursive adds all directories under root to the fsnotify watcher.
 // It is used by both AutoreloadableApp and DynamicApp.
-func watchDirRecursive(watcher *fsnotify.Watcher, root string, logger *zap.Logger) <span class="cov8" title="7">{
-        if err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error </span><span class="cov8" title="7">{
+//
+// The root is resolved through symlinks first. filepath.Walk lstat()s its root
+// and refuses to descend into a symlink, so a working_dir like the
+// `releases/active -&gt; releases/main` indirection common to release-directory
+// deploys would otherwise add zero watches and silently never reload.
+// Only the root is resolved: symlinks *inside* the tree are still not followed,
+// so the walk stays free of cycles and of excursions outside the app.
+func watchDirRecursive(watcher *fsnotify.Watcher, root string, logger *zap.Logger) <span class="cov8" title="8">{
+        if resolved, err := filepath.EvalSymlinks(root); err != nil </span><span class="cov0" title="0">{
+                // Broken or unreadable link: fall back to the literal path, which
+                // leaves a non-symlinked root behaving exactly as before.
+                logger.Warn("autoreload: failed to resolve working directory symlinks",
+                        zap.String("path", root),
+                        zap.Error(err),
+                )
+        }</span> else<span class="cov8" title="8"> if resolved != root </span><span class="cov1" title="1">{
+                logger.Info("autoreload: resolved working directory symlink",
+                        zap.String("path", root),
+                        zap.String("resolved", resolved),
+                )
+                root = resolved
+        }</span>
+        <span class="cov8" title="8">if err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error </span><span class="cov8" title="9">{
                 if err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
-                <span class="cov8" title="7">if !info.IsDir() </span><span class="cov0" title="0">{
+                <span class="cov8" title="9">if !info.IsDir() </span><span class="cov0" title="0">{
                         return nil
                 }</span>
-                <span class="cov8" title="7">if addErr := watcher.Add(path); addErr != nil </span><span class="cov0" title="0">{
+                <span class="cov8" title="9">if addErr := watcher.Add(path); addErr != nil </span><span class="cov0" title="0">{
                         logger.Warn("autoreload: failed to watch directory",
                                 zap.String("path", path),
                                 zap.Error(addErr),
                         )
                 }</span>
-                <span class="cov8" title="7">return nil</span>
+                <span class="cov8" title="9">return nil</span>
         }); err != nil <span class="cov0" title="0">{
                 logger.Warn("autoreload: failed to walk working directory",
                         zap.String("path", root),
@@ -136,11 +157,11 @@ func watchDirRecursive(watcher *fsnotify.Watcher, root string, logger *zap.Logge
 
 // isPythonFileEvent returns true if the event is a write/create/remove/rename
 // of a .py file.
-func isPythonFileEvent(event fsnotify.Event) bool <span class="cov9" title="8">{
+func isPythonFileEvent(event fsnotify.Event) bool <span class="cov9" title="10">{
         if filepath.Ext(event.Name) != ".py" </span><span class="cov3" title="2">{
                 return false
         }</span>
-        <span class="cov8" title="6">return event.Has(fsnotify.Write) || event.Has(fsnotify.Create) ||
+        <span class="cov8" title="8">return event.Has(fsnotify.Write) || event.Has(fsnotify.Create) ||
                 event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename)</span>
 }
 
@@ -186,13 +207,13 @@ func NewAutoreloadableApp(
         factory func() (AppServer, error),
         logger *zap.Logger,
         exitOnReloadFailure func(code int),
-) (*AutoreloadableApp, error) <span class="cov8" title="7">{
+) (*AutoreloadableApp, error) <span class="cov8" title="8">{
         watcher, err := fsnotify.NewWatcher()
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
 
-        <span class="cov8" title="7">a := &amp;AutoreloadableApp{
+        <span class="cov8" title="8">a := &amp;AutoreloadableApp{
                 app:                 app,
                 factory:             factory,
                 watcher:             watcher,
@@ -213,37 +234,37 @@ func NewAutoreloadableApp(
 
 // watch runs in a goroutine and listens for filesystem events.
 // It debounces rapid changes (e.g. editor save + format) into a single reload.
-func (a *AutoreloadableApp) watch() <span class="cov8" title="7">{
+func (a *AutoreloadableApp) watch() <span class="cov8" title="8">{
         var debounceTimer *time.Timer
         const debounceDuration = 500 * time.Millisecond
 
-        for </span><span class="cov10" title="9">{
+        for </span><span class="cov10" title="12">{
                 select </span>{
-                case event, ok := &lt;-a.watcher.Events:<span class="cov3" title="2">
+                case event, ok := &lt;-a.watcher.Events:<span class="cov6" title="4">
                         if !ok </span><span class="cov0" title="0">{
                                 return
                         }</span>
-                        <span class="cov3" title="2">if !isPythonFileEvent(event) </span><span class="cov0" title="0">{
+                        <span class="cov6" title="4">if !isPythonFileEvent(event) </span><span class="cov0" title="0">{
                                 handleNewDirEvent(event, a.watcher)
                                 continue</span>
                         }
-                        <span class="cov3" title="2">a.logger.Debug("python file changed",
+                        <span class="cov6" title="4">a.logger.Debug("python file changed",
                                 zap.String("file", event.Name),
                                 zap.String("op", event.Op.String()),
                         )
-                        if debounceTimer != nil </span><span class="cov1" title="1">{
+                        if debounceTimer != nil </span><span class="cov3" title="2">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov3" title="2">debounceTimer = time.AfterFunc(debounceDuration, func() </span><span class="cov1" title="1">{
+                        <span class="cov6" title="4">debounceTimer = time.AfterFunc(debounceDuration, func() </span><span class="cov3" title="2">{
                                 a.reload()
                         }</span>)
-                case err, ok := &lt;-a.watcher.Errors:<span class="cov0" title="0">
-                        if !ok </span><span class="cov0" title="0">{
+                case err, ok := &lt;-a.watcher.Errors:<span class="cov1" title="1">
+                        if !ok </span><span class="cov1" title="1">{
                                 return
                         }</span>
                         <span class="cov0" title="0">a.logger.Error("autoreload watcher error", zap.Error(err))</span>
                 case &lt;-a.stopCh:<span class="cov8" title="7">
-                        if debounceTimer != nil </span><span class="cov1" title="1">{
+                        if debounceTimer != nil </span><span class="cov3" title="2">{
                                 debounceTimer.Stop()
                         }</span>
                         <span class="cov8" title="7">return</span>
@@ -253,34 +274,34 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="7">{
 
 // reload performs the actual app reload by stopping the old worker processes
 // and starting new ones via the factory function.
-func (a *AutoreloadableApp) reload() <span class="cov8" title="7">{
+func (a *AutoreloadableApp) reload() <span class="cov8" title="8">{
         a.reloadMu.Lock()
         defer a.reloadMu.Unlock()
         if a.closed </span><span class="cov0" title="0">{
                 return
         }</span>
 
-        <span class="cov8" title="7">a.logger.Info("reloading python app due to file changes")
+        <span class="cov8" title="8">a.logger.Info("reloading python app due to file changes")
 
         // Create new app OUTSIDE lock to avoid blocking requests
         newApp, err := a.factory()
-        if err != nil </span><span class="cov5" title="3">{
+        if err != nil </span><span class="cov4" title="3">{
                 a.logger.Error("failed to reload python app", zap.Error(err))
                 if a.exitOnReloadFailure != nil </span><span class="cov1" title="1">{
                         a.exitOnReloadFailure(1)
                 }</span>
-                <span class="cov5" title="3">a.mu.Lock()
+                <span class="cov4" title="3">a.mu.Lock()
                 oldApp := a.app
                 a.app = &amp;errorApp{err: err}
                 a.mu.Unlock()
                 if cleanupErr := oldApp.Cleanup(); cleanupErr != nil </span><span class="cov0" title="0">{
                         a.logger.Error("failed to cleanup old python app after reload failure", zap.Error(cleanupErr))
                 }</span>
-                <span class="cov5" title="3">return</span>
+                <span class="cov4" title="3">return</span>
         }
 
         // Swap under lock (fast operation)
-        <span class="cov6" title="4">a.mu.Lock()
+        <span class="cov6" title="5">a.mu.Lock()
         oldApp := a.app
         a.app = newApp
         a.mu.Unlock()
@@ -303,13 +324,13 @@ func (a *AutoreloadableApp) HandleRequest(w http.ResponseWriter, r *http.Request
 }</span>
 
 // Cleanup stops the filesystem watcher and cleans up the underlying app.
-func (a *AutoreloadableApp) Cleanup() error <span class="cov9" title="8">{
+func (a *AutoreloadableApp) Cleanup() error <span class="cov8" title="9">{
         a.reloadMu.Lock()
         defer a.reloadMu.Unlock()
         if a.closed </span><span class="cov1" title="1">{
                 return nil
         }</span>
-        <span class="cov8" title="7">a.closed = true
+        <span class="cov8" title="8">a.closed = true
         close(a.stopCh)
         _ = a.watcher.Close()
         a.mu.RLock()
@@ -324,7 +345,7 @@ type errorApp struct {
         err error
 }
 
-func (e *errorApp) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov5" title="3">{
+func (e *errorApp) HandleRequest(w http.ResponseWriter, r *http.Request) error <span class="cov4" title="3">{
         w.WriteHeader(http.StatusServiceUnavailable)
         _, _ = w.Write([]byte("Service temporarily unavailable"))
         return nil
@@ -3026,8 +3047,8 @@ func parseDynamicAppIdleTTL() time.Duration <span class="cov4" title="22">{
 // normalize traversal sequences away (e.g. "/srv/apps/../../etc" becomes
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
-func hasDotDotSegment(path string) bool <span class="cov5" title="152">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8493">{
+func hasDotDotSegment(path string) bool <span class="cov6" title="152">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8458">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="582">{
                 if seg == ".." </span><span class="cov2" title="5">{
@@ -3346,17 +3367,17 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
         }</span>
         <span class="cov5" title="81">d.pruneExpiredFailuresLocked(time.Now())
         app, ok = d.apps[key]
-        if ok </span><span class="cov0" title="0">{
+        if ok </span><span class="cov1" title="1">{
                 d.lastUsed[key] = now
                 d.mu.Unlock()
                 return app, nil
         }</span>
-        <span class="cov5" title="81">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
+        <span class="cov5" title="80">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
                 err := f.err
                 d.mu.Unlock()
                 return nil, err
         }</span>
-        <span class="cov5" title="81">if c, creating := d.inflight[key]; creating </span><span class="cov4" title="50">{
+        <span class="cov5" title="80">if c, creating := d.inflight[key]; creating </span><span class="cov4" title="49">{
                 d.mu.Unlock()
                 &lt;-c.done
                 return c.app, c.err
@@ -3454,11 +3475,11 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
 // requests are never evicted here. Caller holds d.mu.
 func (d *DynamicApp) makeRoomLocked(excludeKey string, now time.Time) []AppServer <span class="cov4" title="31">{
         var evicted []AppServer
-        for key, used := range d.lastUsed </span><span class="cov4" title="44">{
+        for key, used := range d.lastUsed </span><span class="cov4" title="43">{
                 if key == excludeKey || d.inUse[key] &gt; 0 </span><span class="cov1" title="1">{
                         continue</span>
                 }
-                <span class="cov4" title="43">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
+                <span class="cov4" title="42">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
                         if app := d.removeAppLocked(key); app != nil </span><span class="cov1" title="1">{
                                 evicted = append(evicted, app)
                         }</span>
@@ -3519,14 +3540,14 @@ func (d *DynamicApp) releaseApp(key string) <span class="cov4" title="53">{
         d.mu.Lock()
         defer d.mu.Unlock()
         n := d.inUse[key]
-        if n &lt;= 1 </span><span class="cov4" title="51">{
+        if n &lt;= 1 </span><span class="cov4" title="52">{
                 delete(d.inUse, key)
-                if _, ok := d.apps[key]; ok </span><span class="cov4" title="51">{
+                if _, ok := d.apps[key]; ok </span><span class="cov4" title="52">{
                         d.lastUsed[key] = d.now()
                 }</span>
-                <span class="cov4" title="51">return</span>
+                <span class="cov4" title="52">return</span>
         }
-        <span class="cov1" title="2">d.inUse[key] = n - 1</span>
+        <span class="cov1" title="1">d.inUse[key] = n - 1</span>
 }
 
 func (d *DynamicApp) untrackKeyLocked(absDir, key string) <span class="cov0" title="0">{
