@@ -61,7 +61,7 @@
 				
 				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (69.6%)</option>
 				
-				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (75.3%)</option>
+				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (75.6%)</option>
 				
 				<option value="file4">github.com/mliezun/caddy-snake/env_file.go (77.9%)</option>
 				
@@ -298,16 +298,16 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="10">{
                         <span class="cov6" title="6">debounceTimer = time.AfterFunc(debounceDuration, func() </span><span class="cov4" title="3">{
                                 a.reload()
                         }</span>)
-                case err, ok := &lt;-a.watcher.Errors:<span class="cov1" title="1">
-                        if !ok </span><span class="cov1" title="1">{
+                case err, ok := &lt;-a.watcher.Errors:<span class="cov3" title="2">
+                        if !ok </span><span class="cov3" title="2">{
                                 return
                         }</span>
                         <span class="cov0" title="0">a.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-a.stopCh:<span class="cov8" title="9">
+                case &lt;-a.stopCh:<span class="cov7" title="8">
                         if debounceTimer != nil </span><span class="cov4" title="3">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov8" title="9">return</span>
+                        <span class="cov7" title="8">return</span>
                 }
         }
 }
@@ -3087,8 +3087,8 @@ func parseDynamicAppIdleTTL() time.Duration <span class="cov4" title="23">{
 // normalize traversal sequences away (e.g. "/srv/apps/../../etc" becomes
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
-func hasDotDotSegment(path string) bool <span class="cov5" title="153">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8584">{
+func hasDotDotSegment(path string) bool <span class="cov6" title="153">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8532">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="586">{
                 if seg == ".." </span><span class="cov2" title="5">{
@@ -3525,11 +3525,11 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
 // requests are never evicted here. Caller holds d.mu.
 func (d *DynamicApp) makeRoomLocked(excludeKey string, now time.Time) []AppServer <span class="cov4" title="32">{
         var evicted []AppServer
-        for key, used := range d.lastUsed </span><span class="cov4" title="43">{
+        for key, used := range d.lastUsed </span><span class="cov4" title="47">{
                 if key == excludeKey || d.inUse[key] &gt; 0 </span><span class="cov1" title="1">{
                         continue</span>
                 }
-                <span class="cov4" title="42">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
+                <span class="cov4" title="46">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
                         if app := d.removeAppLocked(key); app != nil </span><span class="cov1" title="1">{
                                 evicted = append(evicted, app)
                         }</span>
@@ -3592,14 +3592,14 @@ func (d *DynamicApp) releaseApp(key string) <span class="cov4" title="53">{
         d.mu.Lock()
         defer d.mu.Unlock()
         n := d.inUse[key]
-        if n &lt;= 1 </span><span class="cov4" title="53">{
+        if n &lt;= 1 </span><span class="cov4" title="52">{
                 delete(d.inUse, key)
-                if _, ok := d.apps[key]; ok </span><span class="cov4" title="53">{
+                if _, ok := d.apps[key]; ok </span><span class="cov4" title="52">{
                         d.lastUsed[key] = d.now()
                 }</span>
-                <span class="cov4" title="53">return</span>
+                <span class="cov4" title="52">return</span>
         }
-        <span class="cov0" title="0">d.inUse[key] = n - 1</span>
+        <span class="cov1" title="1">d.inUse[key] = n - 1</span>
 }
 
 func (d *DynamicApp) untrackKeyLocked(absDir, key string) <span class="cov1" title="1">{
