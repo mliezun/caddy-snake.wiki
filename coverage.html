@@ -55,13 +55,13 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (82.5%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (84.5%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cache_server.go (73.2%)</option>
 				
 				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (69.8%)</option>
 				
-				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (75.6%)</option>
+				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (75.3%)</option>
 				
 				<option value="file4">github.com/mliezun/caddy-snake/env_file.go (77.9%)</option>
 				
@@ -298,16 +298,16 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="10">{
                         <span class="cov6" title="6">debounceTimer = time.AfterFunc(debounceDuration, func() </span><span class="cov4" title="3">{
                                 a.reload()
                         }</span>)
-                case err, ok := &lt;-a.watcher.Errors:<span class="cov0" title="0">
-                        if !ok </span><span class="cov0" title="0">{
+                case err, ok := &lt;-a.watcher.Errors:<span class="cov1" title="1">
+                        if !ok </span><span class="cov1" title="1">{
                                 return
                         }</span>
                         <span class="cov0" title="0">a.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-a.stopCh:<span class="cov8" title="10">
+                case &lt;-a.stopCh:<span class="cov8" title="9">
                         if debounceTimer != nil </span><span class="cov4" title="3">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov8" title="10">return</span>
+                        <span class="cov8" title="9">return</span>
                 }
         }
 }
@@ -1693,7 +1693,7 @@ const EnvCaddysnakeWorkerToken = "CADDYSNAKE_WORKER_TOKEN"
 // worker: target URL, standard X-Forwarded-* (preserve inbound X-Forwarded-For
 // chain, then append this hop per [httputil.ProxyRequest.SetXForwarded]), and
 // trusted Caddy-Snake-Remote-* from the inbound RemoteAddr.
-func setPythonWorkerOutboundHeaders(pr *httputil.ProxyRequest, dialAddr, workerToken string) <span class="cov6" title="15">{
+func setPythonWorkerOutboundHeaders(pr *httputil.ProxyRequest, dialAddr, workerToken string) <span class="cov6" title="17">{
         pr.Out.URL.Scheme = "http"
         pr.Out.URL.Host = dialAddr
         pr.Out.Header["X-Forwarded-For"] = pr.In.Header["X-Forwarded-For"]
@@ -1706,9 +1706,9 @@ func setPythonWorkerOutboundHeaders(pr *httputil.ProxyRequest, dialAddr, workerT
                 host = pr.In.RemoteAddr
                 port = "0"
         }</span>
-        <span class="cov6" title="15">pr.Out.Header.Set(caddySnakeRemoteAddrHeader, host)
+        <span class="cov6" title="17">pr.Out.Header.Set(caddySnakeRemoteAddrHeader, host)
         pr.Out.Header.Set(caddySnakeRemotePortHeader, port)
-        if workerToken != "" </span><span class="cov6" title="14">{
+        if workerToken != "" </span><span class="cov6" title="16">{
                 pr.Out.Header.Set(caddySnakeWorkerTokenHeader, workerToken)
         }</span>
 }
@@ -2353,15 +2353,15 @@ type proxyBufferPool struct {
         pool sync.Pool
 }
 
-func (p *proxyBufferPool) Get() []byte <span class="cov6" title="12">{
+func (p *proxyBufferPool) Get() []byte <span class="cov6" title="14">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov5" title="9">{
+        if b == nil </span><span class="cov5" title="10">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov3" title="3">return *b.(*[]byte)</span>
+        <span class="cov3" title="4">return *b.(*[]byte)</span>
 }
 
-func (p *proxyBufferPool) Put(b []byte) <span class="cov6" title="12">{
+func (p *proxyBufferPool) Put(b []byte) <span class="cov6" title="14">{
         p.pool.Put(&amp;b)
 }</span>
 
@@ -2439,7 +2439,7 @@ func (w *PythonWorker) Start() error <span class="cov6" title="13">{
                 DisableCompression:  true,
         }
         <span class="cov6" title="13">w.Proxy = &amp;httputil.ReverseProxy{
-                Rewrite: func(req *httputil.ProxyRequest) </span><span class="cov6" title="12">{
+                Rewrite: func(req *httputil.ProxyRequest) </span><span class="cov6" title="14">{
                         setPythonWorkerOutboundHeaders(req, w.DialAddr, w.WorkerToken)
                 }</span>,
                 Transport:  w.Transport,
@@ -2498,8 +2498,8 @@ func (w *PythonWorker) Start() error <span class="cov6" title="13">{
 
 // maybeWarnSlowStart logs once when the app is still loading past startTimeoutWarnAfter
 // and the configured timeout allows waiting longer than that.
-func maybeWarnSlowStart(logger *zap.Logger, warned *bool, start time.Time, timeout time.Duration, path, kind string) <span class="cov8" title="36">{
-        if *warned || logger == nil </span><span class="cov7" title="20">{
+func maybeWarnSlowStart(logger *zap.Logger, warned *bool, start time.Time, timeout time.Duration, path, kind string) <span class="cov8" title="37">{
+        if *warned || logger == nil </span><span class="cov7" title="21">{
                 return
         }</span>
         <span class="cov6" title="16">hasDeadline := timeout &gt;= 0
@@ -2516,8 +2516,8 @@ func maybeWarnSlowStart(logger *zap.Logger, warned *bool, start time.Time, timeo
         *warned = true</span>
 }
 
-func checkWorkerExited(exited &lt;-chan error, path, kind string) error <span class="cov9" title="56">{
-        if exited == nil </span><span class="cov6" title="19">{
+func checkWorkerExited(exited &lt;-chan error, path, kind string) error <span class="cov9" title="57">{
+        if exited == nil </span><span class="cov7" title="20">{
                 return nil
         }</span>
         <span class="cov8" title="37">select </span>{
@@ -2542,21 +2542,21 @@ func waitForPortFile(path string, timeout time.Duration, exited &lt;-chan error,
                 deadline = start.Add(timeout)
         }</span>
         <span class="cov3" title="4">warned := false
-        for </span><span class="cov5" title="10">{
+        for </span><span class="cov5" title="11">{
                 if err := checkWorkerExited(exited, path, "port file"); err != nil </span><span class="cov0" title="0">{
                         return 0, err
                 }</span>
-                <span class="cov5" title="10">data, err := os.ReadFile(path)
+                <span class="cov5" title="11">data, err := os.ReadFile(path)
                 if err == nil &amp;&amp; len(data) &gt; 0 </span><span class="cov4" title="6">{
                         port, err := strconv.Atoi(strings.TrimSpace(string(data)))
                         if err == nil &amp;&amp; port &gt; 0 &amp;&amp; port &lt; 65536 </span><span class="cov2" title="2">{
                                 return port, nil
                         }</span>
                 }
-                <span class="cov5" title="8">if hasDeadline &amp;&amp; !time.Now().Before(deadline) </span><span class="cov2" title="2">{
+                <span class="cov5" title="9">if hasDeadline &amp;&amp; !time.Now().Before(deadline) </span><span class="cov2" title="2">{
                         return 0, fmt.Errorf("port file %s not ready within %v", path, timeout)
                 }</span>
-                <span class="cov4" title="6">maybeWarnSlowStart(logger, &amp;warned, start, timeout, path, "port_file")
+                <span class="cov4" title="7">maybeWarnSlowStart(logger, &amp;warned, start, timeout, path, "port_file")
                 time.Sleep(50 * time.Millisecond)</span>
         }
 }
@@ -2628,7 +2628,7 @@ func (w *PythonWorker) Cleanup() error <span class="cov6" title="12">{
         <span class="cov6" title="12">return nil</span>
 }
 
-func (w *PythonWorker) HandleRequest(rw http.ResponseWriter, req *http.Request) error <span class="cov6" title="15">{
+func (w *PythonWorker) HandleRequest(rw http.ResponseWriter, req *http.Request) error <span class="cov6" title="17">{
         w.Proxy.ServeHTTP(rw, req)
         return nil
 }</span>
@@ -2687,7 +2687,7 @@ func (wg *PythonWorkerGroup) Cleanup() error <span class="cov6" title="14">{
         <span class="cov6" title="13">return errors.Join(errs...)</span>
 }
 
-func (wg *PythonWorkerGroup) HandleRequest(rw http.ResponseWriter, req *http.Request) error <span class="cov6" title="12">{
+func (wg *PythonWorkerGroup) HandleRequest(rw http.ResponseWriter, req *http.Request) error <span class="cov6" title="14">{
         n := wg.roundRobin.Add(1)
         idx := int(n % uint64(len(wg.Workers)))
         return wg.Workers[idx].HandleRequest(rw, req)
@@ -3087,8 +3087,8 @@ func parseDynamicAppIdleTTL() time.Duration <span class="cov4" title="23">{
 // normalize traversal sequences away (e.g. "/srv/apps/../../etc" becomes
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
-func hasDotDotSegment(path string) bool <span class="cov5" title="153">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8587">{
+func hasDotDotSegment(path string) bool <span class="cov6" title="153">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8541">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="586">{
                 if seg == ".." </span><span class="cov2" title="5">{
@@ -3525,11 +3525,11 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
 // requests are never evicted here. Caller holds d.mu.
 func (d *DynamicApp) makeRoomLocked(excludeKey string, now time.Time) []AppServer <span class="cov4" title="32">{
         var evicted []AppServer
-        for key, used := range d.lastUsed </span><span class="cov4" title="51">{
+        for key, used := range d.lastUsed </span><span class="cov4" title="52">{
                 if key == excludeKey || d.inUse[key] &gt; 0 </span><span class="cov1" title="1">{
                         continue</span>
                 }
-                <span class="cov4" title="50">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
+                <span class="cov4" title="51">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
                         if app := d.removeAppLocked(key); app != nil </span><span class="cov1" title="1">{
                                 evicted = append(evicted, app)
                         }</span>
@@ -3592,14 +3592,14 @@ func (d *DynamicApp) releaseApp(key string) <span class="cov4" title="53">{
         d.mu.Lock()
         defer d.mu.Unlock()
         n := d.inUse[key]
-        if n &lt;= 1 </span><span class="cov4" title="52">{
+        if n &lt;= 1 </span><span class="cov4" title="53">{
                 delete(d.inUse, key)
-                if _, ok := d.apps[key]; ok </span><span class="cov4" title="52">{
+                if _, ok := d.apps[key]; ok </span><span class="cov4" title="53">{
                         d.lastUsed[key] = d.now()
                 }</span>
-                <span class="cov4" title="52">return</span>
+                <span class="cov4" title="53">return</span>
         }
-        <span class="cov1" title="1">d.inUse[key] = n - 1</span>
+        <span class="cov0" title="0">d.inUse[key] = n - 1</span>
 }
 
 func (d *DynamicApp) untrackKeyLocked(absDir, key string) <span class="cov1" title="1">{
