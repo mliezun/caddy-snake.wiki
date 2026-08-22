@@ -61,7 +61,7 @@
 				
 				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (69.8%)</option>
 				
-				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (75.3%)</option>
+				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (74.8%)</option>
 				
 				<option value="file4">github.com/mliezun/caddy-snake/env_file.go (77.9%)</option>
 				
@@ -1010,7 +1010,7 @@ func (ps *pubSub) channelLocked(name string) *pubSubChannel <span class="cov3" t
 }
 
 func (ps *pubSub) removeWaiter(ch *pubSubChannel, w *pubSubWaiter) <span class="cov3" title="4">{
-        for i, x := range ch.waiters </span><span class="cov3" title="4">{
+        for i, x := range ch.waiters </span><span class="cov3" title="5">{
                 if x == w </span><span class="cov3" title="4">{
                         ch.waiters = append(ch.waiters[:i], ch.waiters[i+1:]...)
                         return
@@ -3088,7 +3088,7 @@ func parseDynamicAppIdleTTL() time.Duration <span class="cov4" title="23">{
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
 func hasDotDotSegment(path string) bool <span class="cov5" title="153">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8585">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8576">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="586">{
                 if seg == ".." </span><span class="cov2" title="5">{
@@ -3407,17 +3407,17 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
         }</span>
         <span class="cov5" title="82">d.pruneExpiredFailuresLocked(time.Now())
         app, ok = d.apps[key]
-        if ok </span><span class="cov1" title="1">{
+        if ok </span><span class="cov0" title="0">{
                 d.lastUsed[key] = now
                 d.mu.Unlock()
                 return app, nil
         }</span>
-        <span class="cov5" title="81">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
+        <span class="cov5" title="82">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
                 err := f.err
                 d.mu.Unlock()
                 return nil, err
         }</span>
-        <span class="cov5" title="81">if c, creating := d.inflight[key]; creating </span><span class="cov4" title="49">{
+        <span class="cov5" title="82">if c, creating := d.inflight[key]; creating </span><span class="cov4" title="50">{
                 d.mu.Unlock()
                 &lt;-c.done
                 return c.app, c.err
@@ -3592,14 +3592,14 @@ func (d *DynamicApp) releaseApp(key string) <span class="cov4" title="53">{
         d.mu.Lock()
         defer d.mu.Unlock()
         n := d.inUse[key]
-        if n &lt;= 1 </span><span class="cov4" title="53">{
+        if n &lt;= 1 </span><span class="cov4" title="23">{
                 delete(d.inUse, key)
-                if _, ok := d.apps[key]; ok </span><span class="cov4" title="53">{
+                if _, ok := d.apps[key]; ok </span><span class="cov4" title="23">{
                         d.lastUsed[key] = d.now()
                 }</span>
-                <span class="cov4" title="53">return</span>
+                <span class="cov4" title="23">return</span>
         }
-        <span class="cov0" title="0">d.inUse[key] = n - 1</span>
+        <span class="cov4" title="30">d.inUse[key] = n - 1</span>
 }
 
 func (d *DynamicApp) untrackKeyLocked(absDir, key string) <span class="cov1" title="1">{
