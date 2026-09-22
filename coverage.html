@@ -55,13 +55,13 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (84.5%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (82.5%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cache_server.go (73.2%)</option>
 				
 				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (70.8%)</option>
 				
-				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (75.8%)</option>
+				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (74.8%)</option>
 				
 				<option value="file4">github.com/mliezun/caddy-snake/env_file.go (77.9%)</option>
 				
@@ -298,16 +298,16 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="10">{
                         <span class="cov6" title="6">debounceTimer = time.AfterFunc(debounceDuration, func() </span><span class="cov4" title="3">{
                                 a.reload()
                         }</span>)
-                case err, ok := &lt;-a.watcher.Errors:<span class="cov1" title="1">
-                        if !ok </span><span class="cov1" title="1">{
+                case err, ok := &lt;-a.watcher.Errors:<span class="cov0" title="0">
+                        if !ok </span><span class="cov0" title="0">{
                                 return
                         }</span>
                         <span class="cov0" title="0">a.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-a.stopCh:<span class="cov8" title="9">
+                case &lt;-a.stopCh:<span class="cov8" title="10">
                         if debounceTimer != nil </span><span class="cov4" title="3">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov8" title="9">return</span>
+                        <span class="cov8" title="10">return</span>
                 }
         }
 }
@@ -2475,10 +2475,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov8" title="56">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov7" title="26">{
+        if b == nil </span><span class="cov6" title="19">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov7" title="30">return *b.(*[]byte)</span>
+        <span class="cov7" title="37">return *b.(*[]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov8" title="56">{
@@ -2622,12 +2622,12 @@ func (w *PythonWorker) Start() error <span class="cov6" title="20">{
 
 // maybeWarnSlowStart logs once when the app is still loading past startTimeoutWarnAfter
 // and the configured timeout allows waiting longer than that.
-func maybeWarnSlowStart(logger *zap.Logger, warned *bool, start time.Time, timeout time.Duration, path, kind string) <span class="cov8" title="50">{
+func maybeWarnSlowStart(logger *zap.Logger, warned *bool, start time.Time, timeout time.Duration, path, kind string) <span class="cov8" title="51">{
         if *warned || logger == nil </span><span class="cov7" title="28">{
                 return
         }</span>
-        <span class="cov6" title="22">hasDeadline := timeout &gt;= 0
-        if hasDeadline &amp;&amp; timeout &lt;= startTimeoutWarnAfter </span><span class="cov6" title="20">{
+        <span class="cov6" title="23">hasDeadline := timeout &gt;= 0
+        if hasDeadline &amp;&amp; timeout &lt;= startTimeoutWarnAfter </span><span class="cov6" title="21">{
                 return
         }</span>
         <span class="cov2" title="2">if time.Since(start) &lt; startTimeoutWarnAfter </span><span class="cov1" title="1">{
@@ -2640,17 +2640,17 @@ func maybeWarnSlowStart(logger *zap.Logger, warned *bool, start time.Time, timeo
         *warned = true</span>
 }
 
-func checkWorkerExited(exited &lt;-chan error, path, kind string) error <span class="cov9" title="77">{
+func checkWorkerExited(exited &lt;-chan error, path, kind string) error <span class="cov9" title="78">{
         if exited == nil </span><span class="cov6" title="19">{
                 return nil
         }</span>
-        <span class="cov8" title="58">select </span>{
+        <span class="cov8" title="59">select </span>{
         case err := &lt;-exited:<span class="cov1" title="1">
                 if err != nil </span><span class="cov1" title="1">{
                         return fmt.Errorf("%w (%s %s): %w", errWorkerExited, kind, path, err)
                 }</span>
                 <span class="cov0" title="0">return fmt.Errorf("%w (%s %s)", errWorkerExited, kind, path)</span>
-        default:<span class="cov8" title="57">
+        default:<span class="cov8" title="58">
                 return nil</span>
         }
 }
@@ -2697,19 +2697,19 @@ func waitForUnixSocket(path string, timeout time.Duration, exited &lt;-chan erro
         }</span>
         <span class="cov6" title="23">warned := false
         var dialer net.Dialer
-        for </span><span class="cov9" title="67">{
+        for </span><span class="cov9" title="68">{
                 if err := checkWorkerExited(exited, path, "unix socket"); err != nil </span><span class="cov1" title="1">{
                         return err
                 }</span>
-                <span class="cov8" title="66">conn, err := dialer.DialContext(context.Background(), "unix", path)
+                <span class="cov9" title="67">conn, err := dialer.DialContext(context.Background(), "unix", path)
                 if err == nil </span><span class="cov6" title="20">{
                         conn.Close()
                         return nil
                 }</span>
-                <span class="cov8" title="46">if hasDeadline &amp;&amp; !time.Now().Before(deadline) </span><span class="cov2" title="2">{
+                <span class="cov8" title="47">if hasDeadline &amp;&amp; !time.Now().Before(deadline) </span><span class="cov2" title="2">{
                         return fmt.Errorf("unix socket %s not ready within %v", path, timeout)
                 }</span>
-                <span class="cov8" title="44">maybeWarnSlowStart(logger, &amp;warned, start, timeout, path, "socket")
+                <span class="cov8" title="45">maybeWarnSlowStart(logger, &amp;warned, start, timeout, path, "socket")
                 time.Sleep(50 * time.Millisecond)</span>
         }
 }
@@ -3216,7 +3216,7 @@ func parseDynamicAppIdleTTL() time.Duration <span class="cov4" title="23">{
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
 func hasDotDotSegment(path string) bool <span class="cov6" title="153">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8535">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8534">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="586">{
                 if seg == ".." </span><span class="cov2" title="5">{
@@ -3438,7 +3438,7 @@ func NewDynamicApp(modulePattern, workingDir, venvPath string, envFilePatterns [
 
 // pruneExpiredFailuresLocked removes expired negative-cache entries.
 // Caller must hold d.mu for writing.
-func (d *DynamicApp) pruneExpiredFailuresLocked(now time.Time) <span class="cov5" title="85">{
+func (d *DynamicApp) pruneExpiredFailuresLocked(now time.Time) <span class="cov5" title="88">{
         for key, f := range d.failed </span><span class="cov0" title="0">{
                 if !now.Before(f.expiresAt) </span><span class="cov0" title="0">{
                         delete(d.failed, key)
@@ -3505,47 +3505,47 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
                 return nil, errors.New("dynamic app shutting down")
         }</span>
         <span class="cov5" title="132">app, ok := d.apps[key]
-        if ok </span><span class="cov4" title="49">{
+        if ok </span><span class="cov4" title="46">{
                 d.mu.RUnlock()
                 d.mu.Lock()
                 if d.closed </span><span class="cov0" title="0">{
                         d.mu.Unlock()
                         return nil, errors.New("dynamic app shutting down")
                 }</span>
-                <span class="cov4" title="49">if app2, still := d.apps[key]; still </span><span class="cov4" title="49">{
+                <span class="cov4" title="46">if app2, still := d.apps[key]; still </span><span class="cov4" title="46">{
                         d.lastUsed[key] = now
                         d.mu.Unlock()
                         return app2, nil
                 }</span>
                 <span class="cov0" title="0">d.mu.Unlock()</span>
                 // key disappeared between locks; fall through to create path
-        } else<span class="cov5" title="83"> {
+        } else<span class="cov5" title="86"> {
                 if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov1" title="1">{
                         err := f.err
                         d.mu.RUnlock()
                         return nil, err
                 }</span>
-                <span class="cov5" title="82">d.mu.RUnlock()</span>
+                <span class="cov5" title="85">d.mu.RUnlock()</span>
         }
 
-        <span class="cov5" title="82">d.mu.Lock()
+        <span class="cov5" title="85">d.mu.Lock()
         if d.closed </span><span class="cov0" title="0">{
                 d.mu.Unlock()
                 return nil, errors.New("dynamic app shutting down")
         }</span>
-        <span class="cov5" title="82">d.pruneExpiredFailuresLocked(time.Now())
+        <span class="cov5" title="85">d.pruneExpiredFailuresLocked(time.Now())
         app, ok = d.apps[key]
-        if ok </span><span class="cov1" title="1">{
+        if ok </span><span class="cov0" title="0">{
                 d.lastUsed[key] = now
                 d.mu.Unlock()
                 return app, nil
         }</span>
-        <span class="cov5" title="81">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
+        <span class="cov5" title="85">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
                 err := f.err
                 d.mu.Unlock()
                 return nil, err
         }</span>
-        <span class="cov5" title="81">if c, creating := d.inflight[key]; creating </span><span class="cov4" title="49">{
+        <span class="cov5" title="85">if c, creating := d.inflight[key]; creating </span><span class="cov4" title="53">{
                 d.mu.Unlock()
                 &lt;-c.done
                 return c.app, c.err
@@ -3653,11 +3653,11 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
 // requests are never evicted here. Caller holds d.mu.
 func (d *DynamicApp) makeRoomLocked(excludeKey string, now time.Time) []AppServer <span class="cov4" title="32">{
         var evicted []AppServer
-        for key, used := range d.lastUsed </span><span class="cov4" title="43">{
+        for key, used := range d.lastUsed </span><span class="cov4" title="52">{
                 if key == excludeKey || d.inUse[key] &gt; 0 </span><span class="cov1" title="1">{
                         continue</span>
                 }
-                <span class="cov4" title="42">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
+                <span class="cov4" title="51">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
                         if app := d.removeAppLocked(key); app != nil </span><span class="cov1" title="1">{
                                 evicted = append(evicted, app)
                         }</span>
@@ -3720,14 +3720,14 @@ func (d *DynamicApp) releaseApp(key string) <span class="cov4" title="53">{
         d.mu.Lock()
         defer d.mu.Unlock()
         n := d.inUse[key]
-        if n &lt;= 1 </span><span class="cov4" title="32">{
+        if n &lt;= 1 </span><span class="cov4" title="53">{
                 delete(d.inUse, key)
-                if _, ok := d.apps[key]; ok </span><span class="cov4" title="32">{
+                if _, ok := d.apps[key]; ok </span><span class="cov4" title="53">{
                         d.lastUsed[key] = d.now()
                 }</span>
-                <span class="cov4" title="32">return</span>
+                <span class="cov4" title="53">return</span>
         }
-        <span class="cov4" title="21">d.inUse[key] = n - 1</span>
+        <span class="cov0" title="0">d.inUse[key] = n - 1</span>
 }
 
 func (d *DynamicApp) untrackKeyLocked(absDir, key string) <span class="cov1" title="1">{
@@ -4229,22 +4229,22 @@ func loadEnvFiles(workingDir string, paths []string) (map[string]string, error) 
 
 func parseEnvSlice(base []string) map[string]string <span class="cov4" title="26">{
         m := make(map[string]string, len(base))
-        for _, entry := range base </span><span class="cov9" title="2465">{
+        for _, entry := range base </span><span class="cov9" title="2234">{
                 key, value, ok := strings.Cut(entry, "=")
                 if !ok </span><span class="cov0" title="0">{
                         continue</span>
                 }
-                <span class="cov9" title="2465">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
+                <span class="cov9" title="2234">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
                         key = key[:idx]
                 }</span>
-                <span class="cov9" title="2465">m[key] = value</span>
+                <span class="cov9" title="2234">m[key] = value</span>
         }
         <span class="cov4" title="26">return m</span>
 }
 
 func envMapToSlice(m map[string]string) []string <span class="cov4" title="23">{
         out := make([]string, 0, len(m))
-        for k, v := range m </span><span class="cov10" title="2545">{
+        for k, v := range m </span><span class="cov10" title="2314">{
                 out = append(out, k+"="+v)
         }</span>
         <span class="cov4" title="23">return out</span>
