@@ -55,25 +55,27 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (84.5%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (82.5%)</option>
 				
-				<option value="file1">github.com/mliezun/caddy-snake/cache_server.go (73.2%)</option>
+				<option value="file1">github.com/mliezun/caddy-snake/cache_cluster.go (66.6%)</option>
 				
-				<option value="file2">github.com/mliezun/caddy-snake/caddysnake.go (70.8%)</option>
+				<option value="file2">github.com/mliezun/caddy-snake/cache_server.go (71.6%)</option>
 				
-				<option value="file3">github.com/mliezun/caddy-snake/dynamic.go (75.1%)</option>
+				<option value="file3">github.com/mliezun/caddy-snake/caddysnake.go (69.9%)</option>
 				
-				<option value="file4">github.com/mliezun/caddy-snake/env_file.go (77.9%)</option>
+				<option value="file4">github.com/mliezun/caddy-snake/dynamic.go (75.1%)</option>
 				
-				<option value="file5">github.com/mliezun/caddy-snake/isolation.go (87.9%)</option>
+				<option value="file5">github.com/mliezun/caddy-snake/env_file.go (77.9%)</option>
 				
-				<option value="file6">github.com/mliezun/caddy-snake/isolation_docker.go (31.0%)</option>
+				<option value="file6">github.com/mliezun/caddy-snake/isolation.go (87.9%)</option>
 				
-				<option value="file7">github.com/mliezun/caddy-snake/isolation_process.go (63.5%)</option>
+				<option value="file7">github.com/mliezun/caddy-snake/isolation_docker.go (33.7%)</option>
 				
-				<option value="file8">github.com/mliezun/caddy-snake/proc_linux.go (100.0%)</option>
+				<option value="file8">github.com/mliezun/caddy-snake/isolation_process.go (63.5%)</option>
 				
-				<option value="file9">github.com/mliezun/caddy-snake/tls_permission_python_dir.go (81.0%)</option>
+				<option value="file9">github.com/mliezun/caddy-snake/proc_linux.go (100.0%)</option>
+				
+				<option value="file10">github.com/mliezun/caddy-snake/tls_permission_python_dir.go (81.0%)</option>
 				
 				</select>
 			</div>
@@ -298,16 +300,16 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="10">{
                         <span class="cov6" title="6">debounceTimer = time.AfterFunc(debounceDuration, func() </span><span class="cov4" title="3">{
                                 a.reload()
                         }</span>)
-                case err, ok := &lt;-a.watcher.Errors:<span class="cov1" title="1">
-                        if !ok </span><span class="cov1" title="1">{
+                case err, ok := &lt;-a.watcher.Errors:<span class="cov0" title="0">
+                        if !ok </span><span class="cov0" title="0">{
                                 return
                         }</span>
                         <span class="cov0" title="0">a.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-a.stopCh:<span class="cov8" title="9">
+                case &lt;-a.stopCh:<span class="cov8" title="10">
                         if debounceTimer != nil </span><span class="cov4" title="3">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov8" title="9">return</span>
+                        <span class="cov8" title="10">return</span>
                 }
         }
 }
@@ -400,6 +402,655 @@ func (e *errorApp) Cleanup() error <span class="cov5" title="4">{
 
 import (
         "bufio"
+        "context"
+        "crypto/sha256"
+        "crypto/subtle"
+        "encoding/binary"
+        "encoding/hex"
+        "errors"
+        "fmt"
+        "io"
+        "net"
+        "strconv"
+        "strings"
+        "time"
+
+        "github.com/caddyserver/caddy/v2"
+        "github.com/caddyserver/caddy/v2/caddyconfig/caddyfile"
+)
+
+const (
+        cacheModeLocal          = "local"
+        cacheModeCluster        = "cluster"
+        clusterPeerTimeout      = 3 * time.Second
+        maxClusterPeers         = 128
+        maxClusterNamespaceLen  = 256
+        minClusterSecretBytes   = 16
+        maxClusterSecretBytes   = 4096
+        clusterPeerAuthCommand  = "CSPEERAUTH"
+        clusterUnsupportedError = "cluster cache supports only CSGET, CSSET, and CSDEL"
+)
+
+// CacheConfig selects the cache topology. The zero value keeps the existing
+// process-local cache. Cluster mode uses a static peer set and deterministic
+// rendezvous hashing; one peer is authoritative for each scalar key.
+type CacheConfig struct {
+        // Mode is "local" (default) or "cluster".
+        Mode string `json:"mode,omitempty"`
+        // Listen is the TCP host:port for inbound cluster peer RPC.
+        Listen string `json:"listen,omitempty"`
+        // Advertise is this node's dialable host:port and stable hash-ring identity.
+        Advertise string `json:"advertise,omitempty"`
+        // Peers is the static cluster peer set; Advertise is added automatically.
+        Peers []string `json:"peers,omitempty"`
+        // Namespace separates independent clusters and participates in key ownership.
+        Namespace string `json:"namespace,omitempty"`
+        // Secret authenticates peer RPC and must contain 16 to 4096 bytes.
+        Secret string `json:"secret,omitempty"`
+}
+
+func (c *CacheConfig) effectiveMode() string <span class="cov7" title="36">{
+        if c == nil || strings.TrimSpace(c.Mode) == "" </span><span class="cov0" title="0">{
+                return cacheModeLocal
+        }</span>
+        <span class="cov7" title="36">return strings.ToLower(strings.TrimSpace(c.Mode))</span>
+}
+
+func (c *CacheConfig) validate() error <span class="cov8" title="48">{
+        if c == nil </span><span class="cov7" title="28">{
+                return nil
+        }</span>
+        <span class="cov6" title="20">switch c.effectiveMode() </span>{
+        case cacheModeLocal:<span class="cov0" title="0">
+                if c.Listen != "" || c.Advertise != "" || len(c.Peers) &gt; 0 || c.Namespace != "" || c.Secret != "" </span><span class="cov0" title="0">{
+                        return errors.New("cache local does not accept cluster options")
+                }</span>
+                <span class="cov0" title="0">return nil</span>
+        case cacheModeCluster:<span class="cov6" title="20">
+                if strings.TrimSpace(c.Listen) == "" </span><span class="cov1" title="1">{
+                        return errors.New("cache cluster requires listen")
+                }</span>
+                <span class="cov6" title="19">if _, err := validateClusterListenAddress(c.Listen); err != nil </span><span class="cov0" title="0">{
+                        return fmt.Errorf("cache cluster listen: %w", err)
+                }</span>
+                <span class="cov6" title="19">advertise, err := canonicalClusterPeer(c.Advertise)
+                if err != nil </span><span class="cov0" title="0">{
+                        return fmt.Errorf("cache cluster advertise: %w", err)
+                }</span>
+                <span class="cov6" title="19">if advertise == "" </span><span class="cov0" title="0">{
+                        return errors.New("cache cluster requires advertise")
+                }</span>
+                <span class="cov6" title="19">ns := strings.TrimSpace(c.Namespace)
+                if ns == "" </span><span class="cov0" title="0">{
+                        return errors.New("cache cluster requires namespace")
+                }</span>
+                <span class="cov6" title="19">if len(ns) &gt; maxClusterNamespaceLen || strings.ContainsAny(ns, "\r\n") </span><span class="cov0" title="0">{
+                        return fmt.Errorf("cache cluster namespace must be at most %d bytes and contain no newlines", maxClusterNamespaceLen)
+                }</span>
+                <span class="cov6" title="19">if len(c.Secret) &lt; minClusterSecretBytes || len(c.Secret) &gt; maxClusterSecretBytes </span><span class="cov1" title="1">{
+                        return fmt.Errorf(
+                                "cache cluster secret must be between %d and %d bytes",
+                                minClusterSecretBytes,
+                                maxClusterSecretBytes,
+                        )
+                }</span>
+                <span class="cov6" title="18">uniquePeers := map[string]struct{}{advertise: {}}
+                for i, peer := range c.Peers </span><span class="cov8" title="38">{
+                        canonical, err := canonicalClusterPeer(peer)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return fmt.Errorf("cache cluster peer %d: %w", i, err)
+                        }</span>
+                        <span class="cov8" title="38">if canonical == "" </span><span class="cov1" title="1">{
+                                return fmt.Errorf("cache cluster peer %d: address is required", i)
+                        }</span>
+                        <span class="cov7" title="37">uniquePeers[canonical] = struct{}{}</span>
+                }
+                <span class="cov6" title="17">if len(uniquePeers) &gt; maxClusterPeers </span><span class="cov0" title="0">{
+                        return fmt.Errorf("cache cluster supports at most %d peers", maxClusterPeers)
+                }</span>
+                <span class="cov6" title="17">return nil</span>
+        default:<span class="cov0" title="0">
+                return fmt.Errorf("unknown cache mode %q", c.Mode)</span>
+        }
+}
+
+func validateClusterListenAddress(address string) (string, error) <span class="cov7" title="34">{
+        host, port, err := net.SplitHostPort(strings.TrimSpace(address))
+        if err != nil </span><span class="cov0" title="0">{
+                return "", fmt.Errorf("expected host:port: %w", err)
+        }</span>
+        <span class="cov7" title="34">if port == "" </span><span class="cov0" title="0">{
+                return "", errors.New("port is required")
+        }</span>
+        <span class="cov7" title="34">n, err := strconv.ParseUint(port, 10, 16)
+        if err != nil || n == 0 </span><span class="cov0" title="0">{
+                return "", errors.New("port must be between 1 and 65535")
+        }</span>
+        <span class="cov7" title="34">return net.JoinHostPort(host, port), nil</span>
+}
+
+func canonicalClusterPeer(address string) (string, error) <span class="cov10" title="106">{
+        address = strings.TrimSpace(address)
+        if address == "" </span><span class="cov1" title="1">{
+                return "", nil
+        }</span>
+        <span class="cov9" title="105">host, port, err := net.SplitHostPort(address)
+        if err != nil </span><span class="cov0" title="0">{
+                return "", fmt.Errorf("expected host:port: %w", err)
+        }</span>
+        <span class="cov9" title="105">host = strings.TrimSpace(host)
+        ip := net.ParseIP(host)
+        if host == "" || (ip != nil &amp;&amp; ip.IsUnspecified()) </span><span class="cov0" title="0">{
+                return "", errors.New("host must be a dialable hostname or IP address")
+        }</span>
+        <span class="cov9" title="105">n, err := strconv.ParseUint(port, 10, 16)
+        if err != nil || n == 0 </span><span class="cov0" title="0">{
+                return "", errors.New("port must be between 1 and 65535")
+        }</span>
+        <span class="cov9" title="105">if ip != nil </span><span class="cov9" title="84">{
+                host = ip.String()
+        }</span> else<span class="cov6" title="21"> {
+                host = strings.ToLower(host)
+        }</span>
+        <span class="cov9" title="105">return net.JoinHostPort(host, port), nil</span>
+}
+
+func normalizeClusterConfig(src *CacheConfig) (*CacheConfig, error) <span class="cov6" title="15">{
+        if src == nil </span><span class="cov0" title="0">{
+                return nil, nil
+        }</span>
+        <span class="cov6" title="15">if err := src.validate(); err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov6" title="15">if src.effectiveMode() == cacheModeLocal </span><span class="cov0" title="0">{
+                return nil, nil
+        }</span>
+        <span class="cov6" title="15">self, _ := canonicalClusterPeer(src.Advertise)
+        seen := map[string]struct{}{self: {}}
+        peers := []string{self}
+        for _, raw := range src.Peers </span><span class="cov7" title="34">{
+                peer, _ := canonicalClusterPeer(raw)
+                if _, ok := seen[peer]; ok </span><span class="cov5" title="13">{
+                        continue</span>
+                }
+                <span class="cov6" title="21">seen[peer] = struct{}{}
+                peers = append(peers, peer)</span>
+        }
+        <span class="cov6" title="15">sortStrings(peers)
+        listen, _ := validateClusterListenAddress(src.Listen)
+        return &amp;CacheConfig{
+                Mode:      cacheModeCluster,
+                Listen:    listen,
+                Advertise: self,
+                Peers:     peers,
+                Namespace: strings.TrimSpace(src.Namespace),
+                Secret:    src.Secret,
+        }, nil</span>
+}
+
+func cloneCacheConfig(src *CacheConfig) *CacheConfig <span class="cov1" title="1">{
+        if src == nil </span><span class="cov0" title="0">{
+                return nil
+        }</span>
+        <span class="cov1" title="1">dst := *src
+        dst.Peers = append([]string(nil), src.Peers...)
+        return &amp;dst</span>
+}
+
+func parseCacheCaddyfile(d *caddyfile.Dispenser, dst **CacheConfig) error <span class="cov1" title="1">{
+        cfg := &amp;CacheConfig{}
+        switch d.CountRemainingArgs() </span>{
+        case 0:<span class="cov0" title="0"></span>
+        case 1:<span class="cov1" title="1">
+                if !d.Args(&amp;cfg.Mode) </span><span class="cov0" title="0">{
+                        return d.ArgErr()
+                }</span>
+        default:<span class="cov0" title="0">
+                return d.Errf("expected cache mode or a cache block")</span>
+        }
+
+        <span class="cov1" title="1">for nesting := d.Nesting(); d.NextBlock(nesting); </span><span class="cov4" title="5">{
+                switch d.Val() </span>{
+                case "mode":<span class="cov0" title="0">
+                        if !d.Args(&amp;cfg.Mode) </span><span class="cov0" title="0">{
+                                return d.Errf("expected exactly one argument for cache mode")
+                        }</span>
+                case "listen":<span class="cov1" title="1">
+                        if !d.Args(&amp;cfg.Listen) </span><span class="cov0" title="0">{
+                                return d.Errf("expected exactly one argument for cache listen")
+                        }</span>
+                case "advertise":<span class="cov1" title="1">
+                        if !d.Args(&amp;cfg.Advertise) </span><span class="cov0" title="0">{
+                                return d.Errf("expected exactly one argument for cache advertise")
+                        }</span>
+                case "peer":<span class="cov0" title="0">
+                        var peer string
+                        if !d.Args(&amp;peer) </span><span class="cov0" title="0">{
+                                return d.Errf("expected exactly one argument for cache peer")
+                        }</span>
+                        <span class="cov0" title="0">cfg.Peers = append(cfg.Peers, peer)</span>
+                case "peers":<span class="cov1" title="1">
+                        peers := d.RemainingArgs()
+                        if len(peers) == 0 </span><span class="cov0" title="0">{
+                                return d.Errf("expected one or more cache peers")
+                        }</span>
+                        <span class="cov1" title="1">cfg.Peers = append(cfg.Peers, peers...)</span>
+                case "namespace":<span class="cov1" title="1">
+                        if !d.Args(&amp;cfg.Namespace) </span><span class="cov0" title="0">{
+                                return d.Errf("expected exactly one argument for cache namespace")
+                        }</span>
+                case "secret":<span class="cov1" title="1">
+                        if !d.Args(&amp;cfg.Secret) </span><span class="cov0" title="0">{
+                                return d.Errf("expected exactly one argument for cache secret")
+                        }</span>
+                default:<span class="cov0" title="0">
+                        return d.Errf("unknown cache subdirective: %s", d.Val())</span>
+                }
+        }
+        <span class="cov1" title="1">if strings.TrimSpace(cfg.Mode) == "" </span><span class="cov0" title="0">{
+                // A cache block with topology fields is an ergonomic shorthand for cluster mode.
+                cfg.Mode = cacheModeCluster
+        }</span>
+        <span class="cov1" title="1">*dst = cfg
+        return nil</span>
+}
+
+func buildCacheConfigFromCLI(mode, listen, advertise, namespace, secret string, peers []string) (*CacheConfig, error) <span class="cov2" title="2">{
+        mode = strings.ToLower(strings.TrimSpace(mode))
+        if mode == "" </span><span class="cov0" title="0">{
+                if listen == "" &amp;&amp; advertise == "" &amp;&amp; namespace == "" &amp;&amp; secret == "" &amp;&amp; len(peers) == 0 </span><span class="cov0" title="0">{
+                        return nil, nil
+                }</span>
+                <span class="cov0" title="0">mode = cacheModeCluster</span>
+        }
+        <span class="cov2" title="2">cfg := &amp;CacheConfig{
+                Mode:      mode,
+                Listen:    listen,
+                Advertise: advertise,
+                Peers:     append([]string(nil), peers...),
+                Namespace: namespace,
+                Secret:    secret,
+        }
+        if err := cfg.validate(); err != nil </span><span class="cov1" title="1">{
+                return nil, err
+        }</span>
+        <span class="cov1" title="1">return cfg, nil</span>
+}
+
+func listenClusterPeer(ctx context.Context, address string) (net.Listener, error) <span class="cov0" title="0">{
+        parsed, err := caddy.ParseNetworkAddress(address)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov0" title="0">if parsed.Network != "tcp" &amp;&amp; parsed.Network != "tcp4" &amp;&amp; parsed.Network != "tcp6" </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("cache cluster listener must use TCP")
+        }</span>
+        <span class="cov0" title="0">if parsed.PortRangeSize() != 1 </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("cache cluster listener requires exactly one port")
+        }</span>
+        <span class="cov0" title="0">listener, err := parsed.Listen(ctx, 0, net.ListenConfig{})
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov0" title="0">ln, ok := listener.(net.Listener)
+        if !ok </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("cache cluster address did not create a stream listener")
+        }</span>
+        <span class="cov0" title="0">return ln, nil</span>
+}
+
+func startCacheServerForIsolationWithConfig(ctx context.Context, isolation *IsolationConfig, cfg *CacheConfig) (*cacheServer, error) <span class="cov5" title="12">{
+        if err := cfg.validate(); err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov5" title="12">srv, err := startCacheServerForIsolation(isolation)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov5" title="12">if cfg == nil || cfg.effectiveMode() == cacheModeLocal </span><span class="cov5" title="12">{
+                return srv, nil
+        }</span>
+        <span class="cov0" title="0">listener, err := listenClusterPeer(ctx, cfg.Listen)
+        if err != nil </span><span class="cov0" title="0">{
+                _ = srv.Close()
+                return nil, fmt.Errorf("cache cluster listen: %w", err)
+        }</span>
+        <span class="cov0" title="0">if err := srv.attachCluster(cfg, listener); err != nil </span><span class="cov0" title="0">{
+                _ = listener.Close()
+                _ = srv.Close()
+                return nil, err
+        }</span>
+        <span class="cov0" title="0">return srv, nil</span>
+}
+
+type clusterCache struct {
+        store     *cacheStore
+        self      string
+        peers     []string
+        namespace string
+        ringID    string
+        secret    string
+        timeout   time.Duration
+}
+
+func newClusterCache(store *cacheStore, cfg *CacheConfig) (*clusterCache, error) <span class="cov6" title="15">{
+        normalized, err := normalizeClusterConfig(cfg)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov6" title="15">if normalized == nil </span><span class="cov0" title="0">{
+                return nil, nil
+        }</span>
+        <span class="cov6" title="15">ringHash := sha256.Sum256([]byte(strings.Join(normalized.Peers, "\x00")))
+        return &amp;clusterCache{
+                store:     store,
+                self:      normalized.Advertise,
+                peers:     normalized.Peers,
+                namespace: normalized.Namespace,
+                ringID:    hex.EncodeToString(ringHash[:]),
+                secret:    normalized.Secret,
+                timeout:   clusterPeerTimeout,
+        }, nil</span>
+}
+
+func (c *clusterCache) owner(key []byte) string <span class="cov7" title="36">{
+        var owner string
+        var best uint64
+        for _, peer := range c.peers </span><span class="cov9" title="96">{
+                h := sha256.New()
+                _, _ = h.Write([]byte(c.namespace))
+                _, _ = h.Write([]byte{0})
+                _, _ = h.Write(key)
+                _, _ = h.Write([]byte{0})
+                _, _ = h.Write([]byte(peer))
+                score := binary.BigEndian.Uint64(h.Sum(nil)[:8])
+                if owner == "" || score &gt; best || (score == best &amp;&amp; peer &lt; owner) </span><span class="cov8" title="62">{
+                        owner, best = peer, score
+                }</span>
+        }
+        <span class="cov7" title="36">return owner</span>
+}
+
+func (c *clusterCache) Get(key []byte) ([]byte, bool, error) <span class="cov4" title="5">{
+        owner := c.owner(key)
+        if owner == c.self </span><span class="cov0" title="0">{
+                scalar, _, _, kind, ok := c.store.Get(key)
+                if ok &amp;&amp; kind != entryScalar </span><span class="cov0" title="0">{
+                        return nil, false, errWrongType
+                }</span>
+                <span class="cov0" title="0">return scalar, ok, nil</span>
+        }
+        <span class="cov4" title="5">return c.remoteGet(owner, key)</span>
+}
+
+func (c *clusterCache) Set(key, value []byte, ttlSec int64) error <span class="cov3" title="4">{
+        owner := c.owner(key)
+        if owner == c.self </span><span class="cov0" title="0">{
+                return c.store.Set(key, value, ttlSec)
+        }</span>
+        <span class="cov3" title="4">parts := [][]byte{[]byte("CSSET"), key, value}
+        if ttlSec &gt; 0 </span><span class="cov1" title="1">{
+                parts = append(parts, []byte(strconv.FormatInt(ttlSec, 10)))
+        }</span>
+        <span class="cov3" title="4">reply, err := c.roundTrip(owner, parts)
+        if err != nil </span><span class="cov1" title="1">{
+                return err
+        }</span>
+        <span class="cov3" title="3">if reply.kind != '+' || reply.text != "OK" </span><span class="cov0" title="0">{
+                return fmt.Errorf("cache cluster peer %s returned an invalid CSSET response", owner)
+        }</span>
+        <span class="cov3" title="3">return nil</span>
+}
+
+func (c *clusterCache) Delete(key []byte) (int, error) <span class="cov1" title="1">{
+        owner := c.owner(key)
+        if owner == c.self </span><span class="cov0" title="0">{
+                return c.store.Delete(key), nil
+        }</span>
+        <span class="cov1" title="1">reply, err := c.roundTrip(owner, [][]byte{[]byte("CSDEL"), key})
+        if err != nil </span><span class="cov0" title="0">{
+                return 0, err
+        }</span>
+        <span class="cov1" title="1">if reply.kind != ':' || (reply.integer != 0 &amp;&amp; reply.integer != 1) </span><span class="cov0" title="0">{
+                return 0, fmt.Errorf("cache cluster peer %s returned an invalid CSDEL response", owner)
+        }</span>
+        <span class="cov1" title="1">return int(reply.integer), nil</span>
+}
+
+func (c *clusterCache) remoteGet(owner string, key []byte) ([]byte, bool, error) <span class="cov4" title="5">{
+        reply, err := c.roundTrip(owner, [][]byte{[]byte("CSGET"), key})
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, false, err
+        }</span>
+        <span class="cov4" title="5">if reply.kind != '$' </span><span class="cov0" title="0">{
+                return nil, false, fmt.Errorf("cache cluster peer %s returned an invalid CSGET response", owner)
+        }</span>
+        <span class="cov4" title="5">if reply.null </span><span class="cov2" title="2">{
+                return nil, false, nil
+        }</span>
+        <span class="cov3" title="3">return reply.bulk, true, nil</span>
+}
+
+type clusterReply struct {
+        kind    byte
+        text    string
+        bulk    []byte
+        integer int64
+        null    bool
+}
+
+func (c *clusterCache) roundTrip(peer string, command [][]byte) (clusterReply, error) <span class="cov5" title="10">{
+        ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
+        defer cancel()
+        conn, err := (&amp;net.Dialer{}).DialContext(ctx, "tcp", peer)
+        if err != nil </span><span class="cov1" title="1">{
+                return clusterReply{}, fmt.Errorf("cache cluster peer %s: %w", peer, err)
+        }</span>
+        <span class="cov5" title="9">defer conn.Close()
+        _ = conn.SetDeadline(time.Now().Add(c.timeout))
+        r := bufio.NewReader(conn)
+        w := bufio.NewWriter(conn)
+        if err := respWriteCommand(w, [][]byte{[]byte(clusterPeerAuthCommand), []byte(c.namespace), []byte(c.ringID), []byte(c.secret)}); err != nil </span><span class="cov0" title="0">{
+                return clusterReply{}, fmt.Errorf("cache cluster peer %s auth write: %w", peer, err)
+        }</span>
+        <span class="cov5" title="9">auth, err := readClusterReply(r)
+        if err != nil </span><span class="cov0" title="0">{
+                return clusterReply{}, fmt.Errorf("cache cluster peer %s auth: %w", peer, err)
+        }</span>
+        <span class="cov5" title="9">if auth.kind != '+' || auth.text != "OK" </span><span class="cov0" title="0">{
+                return clusterReply{}, fmt.Errorf("cache cluster peer %s rejected authentication", peer)
+        }</span>
+        <span class="cov5" title="9">if err := respWriteCommand(w, command); err != nil </span><span class="cov0" title="0">{
+                return clusterReply{}, fmt.Errorf("cache cluster peer %s write: %w", peer, err)
+        }</span>
+        <span class="cov5" title="9">reply, err := readClusterReply(r)
+        if err != nil </span><span class="cov0" title="0">{
+                return clusterReply{}, fmt.Errorf("cache cluster peer %s: %w", peer, err)
+        }</span>
+        <span class="cov5" title="9">return reply, nil</span>
+}
+
+func readClusterReply(r *bufio.Reader) (clusterReply, error) <span class="cov6" title="21">{
+        line, err := respReadLine(r)
+        if err != nil </span><span class="cov0" title="0">{
+                return clusterReply{}, err
+        }</span>
+        <span class="cov6" title="21">if len(line) == 0 </span><span class="cov0" title="0">{
+                return clusterReply{}, errors.New("empty response")
+        }</span>
+        <span class="cov6" title="21">reply := clusterReply{kind: line[0]}
+        switch line[0] </span>{
+        case '+':<span class="cov6" title="14">
+                reply.text = string(line[1:])
+                return reply, nil</span>
+        case '-':<span class="cov0" title="0">
+                return clusterReply{}, errors.New(strings.TrimSpace(string(line[1:])))</span>
+        case ':':<span class="cov1" title="1">
+                reply.integer, err = strconv.ParseInt(string(line[1:]), 10, 64)
+                return reply, err</span>
+        case '$':<span class="cov4" title="6">
+                n, parseErr := strconv.Atoi(string(line[1:]))
+                if parseErr != nil || n &lt; -1 || n &gt; maxCacheScalarLen </span><span class="cov0" title="0">{
+                        return clusterReply{}, errors.New("invalid bulk response length")
+                }</span>
+                <span class="cov4" title="6">if n == -1 </span><span class="cov2" title="2">{
+                        reply.null = true
+                        return reply, nil
+                }</span>
+                <span class="cov3" title="4">buf := make([]byte, n+2)
+                if _, err := io.ReadFull(r, buf); err != nil </span><span class="cov0" title="0">{
+                        return clusterReply{}, err
+                }</span>
+                <span class="cov3" title="4">if buf[n] != '\r' || buf[n+1] != '\n' </span><span class="cov0" title="0">{
+                        return clusterReply{}, errors.New("invalid bulk response trailer")
+                }</span>
+                <span class="cov3" title="4">reply.bulk = buf[:n]
+                return reply, nil</span>
+        default:<span class="cov0" title="0">
+                return clusterReply{}, fmt.Errorf("unsupported response type %q", line[0])</span>
+        }
+}
+
+func respWriteCommand(w *bufio.Writer, parts [][]byte) error <span class="cov7" title="26">{
+        if _, err := fmt.Fprintf(w, "*%d\r\n", len(parts)); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov7" title="26">for _, part := range parts </span><span class="cov9" title="85">{
+                if _, err := fmt.Fprintf(w, "$%d\r\n", len(part)); err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+                <span class="cov9" title="85">if _, err := w.Write(part); err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+                <span class="cov9" title="85">if _, err := io.WriteString(w, "\r\n"); err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+        }
+        <span class="cov7" title="26">return w.Flush()</span>
+}
+
+func (s *cacheServer) attachCluster(cfg *CacheConfig, listener net.Listener) error <span class="cov5" title="13">{
+        cluster, err := newClusterCache(s.store, cfg)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov5" title="13">if cluster == nil </span><span class="cov0" title="0">{
+                return nil
+        }</span>
+        <span class="cov5" title="13">s.cluster = cluster
+        s.peerLn = listener
+        s.peerDone = make(chan struct{})
+        go s.peerAcceptLoop()
+        return nil</span>
+}
+
+func (s *cacheServer) peerAcceptLoop() <span class="cov5" title="13">{
+        defer close(s.peerDone)
+        for </span><span class="cov7" title="26">{
+                conn, err := s.peerLn.Accept()
+                if err != nil </span><span class="cov5" title="13">{
+                        return
+                }</span>
+                <span class="cov5" title="13">if tcp, ok := conn.(*net.TCPConn); ok </span><span class="cov5" title="13">{
+                        _ = tcp.SetNoDelay(true)
+                }</span>
+                <span class="cov5" title="13">go s.handlePeerConn(conn)</span>
+        }
+}
+
+func (s *cacheServer) handlePeerConn(conn net.Conn) <span class="cov5" title="13">{
+        defer conn.Close()
+        _ = conn.SetDeadline(time.Now().Add(clusterPeerTimeout))
+        r := bufio.NewReader(conn)
+        w := bufio.NewWriter(conn)
+        authenticated := false
+        for </span><span class="cov7" title="33">{
+                parts, err := respReadArray(r)
+                if err != nil </span><span class="cov5" title="10">{
+                        if !errors.Is(err, io.EOF) </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, err.Error())
+                        }</span>
+                        <span class="cov5" title="10">return</span>
+                }
+                <span class="cov7" title="23">cmd := strings.ToUpper(string(parts[0]))
+                if !authenticated </span><span class="cov5" title="13">{
+                        if cmd != clusterPeerAuthCommand || len(parts) != 4 ||
+                                subtle.ConstantTimeCompare(parts[1], []byte(s.cluster.namespace)) != 1 ||
+                                subtle.ConstantTimeCompare(parts[2], []byte(s.cluster.ringID)) != 1 ||
+                                subtle.ConstantTimeCompare(parts[3], []byte(s.cluster.secret)) != 1 </span><span class="cov3" title="3">{
+                                _ = respWriteError(w, "NOAUTH Authentication required")
+                                return
+                        }</span>
+                        <span class="cov5" title="10">authenticated = true
+                        _ = respWriteSimpleString(w, "OK")
+                        continue</span>
+                }
+                <span class="cov5" title="10">switch cmd </span>{
+                case "CSQUIT":<span class="cov0" title="0">
+                        _ = respWriteSimpleString(w, "OK")
+                        return</span>
+                case "CSGET":<span class="cov4" title="5">
+                        if len(parts) != 2 </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, "wrong number of arguments for CSGET")
+                                return
+                        }</span>
+                        <span class="cov4" title="5">if s.cluster.owner(parts[1]) != s.cluster.self </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, "not owner")
+                                continue</span>
+                        }
+                        <span class="cov4" title="5">scalar, _, _, kind, ok := s.store.Get(parts[1])
+                        if !ok </span><span class="cov2" title="2">{
+                                _ = respWriteBulk(w, nil)
+                                continue</span>
+                        }
+                        <span class="cov3" title="3">if kind != entryScalar </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, errWrongType.Error())
+                                continue</span>
+                        }
+                        <span class="cov3" title="3">_ = respWriteBulk(w, scalar)</span>
+                case "CSSET":<span class="cov3" title="4">
+                        if len(parts) != 3 &amp;&amp; len(parts) != 4 </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, "wrong number of arguments for CSSET")
+                                return
+                        }</span>
+                        <span class="cov3" title="4">if s.cluster.owner(parts[1]) != s.cluster.self </span><span class="cov1" title="1">{
+                                _ = respWriteError(w, "not owner")
+                                continue</span>
+                        }
+                        <span class="cov3" title="3">var ttl int64
+                        if len(parts) == 4 </span><span class="cov1" title="1">{
+                                ttl, err = strconv.ParseInt(string(parts[3]), 10, 64)
+                                if err != nil || ttl &lt; 0 </span><span class="cov0" title="0">{
+                                        _ = respWriteError(w, "invalid TTL")
+                                        return
+                                }</span>
+                        }
+                        <span class="cov3" title="3">if err := s.store.Set(parts[1], parts[2], ttl); err != nil </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, err.Error())
+                                continue</span>
+                        }
+                        <span class="cov3" title="3">_ = respWriteSimpleString(w, "OK")</span>
+                case "CSDEL":<span class="cov1" title="1">
+                        if len(parts) != 2 </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, "wrong number of arguments for CSDEL")
+                                return
+                        }</span>
+                        <span class="cov1" title="1">if s.cluster.owner(parts[1]) != s.cluster.self </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, "not owner")
+                                continue</span>
+                        }
+                        <span class="cov1" title="1">_ = respWriteInt(w, int64(s.store.Delete(parts[1])))</span>
+                default:<span class="cov0" title="0">
+                        _ = respWriteError(w, clusterUnsupportedError)</span>
+                }
+        }
+}
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">package caddysnake
+
+import (
+        "bufio"
         "crypto/rand"
         "crypto/subtle"
         "encoding/hex"
@@ -467,11 +1118,11 @@ type cacheEntry struct {
         expiry  *time.Time        // wall clock; nil = no expiry
 }
 
-func (e *cacheEntry) expired(now time.Time) bool <span class="cov8" title="76">{
-        if e == nil || e.expiry == nil </span><span class="cov8" title="74">{
+func (e *cacheEntry) expired(now time.Time) bool <span class="cov7" title="82">{
+        if e == nil || e.expiry == nil </span><span class="cov7" title="78">{
                 return false
         }</span>
-        <span class="cov2" title="2">return !now.Before(*e.expiry)</span>
+        <span class="cov3" title="4">return !now.Before(*e.expiry)</span>
 }
 
 type cacheStore struct {
@@ -481,7 +1132,7 @@ type cacheStore struct {
         closing bool
 }
 
-func newCacheStore() *cacheStore <span class="cov7" title="44">{
+func newCacheStore() *cacheStore <span class="cov7" title="58">{
         s := &amp;cacheStore{
                 data:  make(map[string]*cacheEntry),
                 conds: make(map[string]*sync.Cond),
@@ -489,73 +1140,73 @@ func newCacheStore() *cacheStore <span class="cov7" title="44">{
         return s
 }</span>
 
-func (s *cacheStore) condForKey(key string) *sync.Cond <span class="cov4" title="6">{
+func (s *cacheStore) condForKey(key string) *sync.Cond <span class="cov3" title="6">{
         if c, ok := s.conds[key]; ok </span><span class="cov0" title="0">{
                 return c
         }</span>
-        <span class="cov4" title="6">c := sync.NewCond(&amp;s.mu)
+        <span class="cov3" title="6">c := sync.NewCond(&amp;s.mu)
         s.conds[key] = c
         return c</span>
 }
 
-func (s *cacheStore) dropCond(key string) <span class="cov4" title="6">{
+func (s *cacheStore) dropCond(key string) <span class="cov4" title="8">{
         delete(s.conds, key)
 }</span>
 
-func (s *cacheStore) broadcastKey(key string) <span class="cov7" title="36">{
+func (s *cacheStore) broadcastKey(key string) <span class="cov6" title="40">{
         if c := s.conds[key]; c != nil </span><span class="cov3" title="5">{
                 c.Broadcast()
         }</span>
 }
 
-func (s *cacheStore) deleteEntryLocked(key string) <span class="cov4" title="6">{
+func (s *cacheStore) deleteEntryLocked(key string) <span class="cov4" title="8">{
         delete(s.data, key)
         s.dropCond(key)
 }</span>
 
-func (s *cacheStore) shutdownLocked() <span class="cov6" title="27">{
+func (s *cacheStore) shutdownLocked() <span class="cov6" title="40">{
         s.closing = true
         for _, c := range s.conds </span><span class="cov2" title="2">{
                 c.Broadcast()
         }</span>
 }
 
-func (s *cacheStore) Shutdown() <span class="cov6" title="27">{
+func (s *cacheStore) Shutdown() <span class="cov6" title="40">{
         s.mu.Lock()
         s.shutdownLocked()
         s.mu.Unlock()
 }</span>
 
-func (s *cacheStore) entryLocked(k string, now time.Time) (*cacheEntry, bool) <span class="cov8" title="65">{
+func (s *cacheStore) entryLocked(k string, now time.Time) (*cacheEntry, bool) <span class="cov7" title="73">{
         e := s.data[k]
-        if e == nil </span><span class="cov4" title="9">{
+        if e == nil </span><span class="cov4" title="12">{
                 return nil, false
         }</span>
-        <span class="cov8" title="56">if e.expired(now) </span><span class="cov1" title="1">{
+        <span class="cov7" title="61">if e.expired(now) </span><span class="cov2" title="2">{
                 s.deleteEntryLocked(k)
                 return nil, false
         }</span>
-        <span class="cov8" title="55">return e, true</span>
+        <span class="cov7" title="59">return e, true</span>
 }
 
-func (s *cacheStore) checkKeyLen(key []byte) error <span class="cov9" title="107">{
+func (s *cacheStore) checkKeyLen(key []byte) error <span class="cov8" title="119">{
         if len(key) == 0 || len(key) &gt; maxCacheKeyLen </span><span class="cov0" title="0">{
                 return fmt.Errorf("%w: key size", errCacheLimit)
         }</span>
-        <span class="cov9" title="107">return nil</span>
+        <span class="cov8" title="119">return nil</span>
 }
 
-func sanitizeErrMsg(msg string) string <span class="cov4" title="8">{
+func sanitizeErrMsg(msg string) string <span class="cov4" title="13">{
         msg = strings.ReplaceAll(msg, "\r", " ")
         msg = strings.ReplaceAll(msg, "\n", " ")
         return msg
 }</span>
 
-func (s *cacheStore) checkScalarVal(v []byte) error <span class="cov7" title="36">{
+func (s *cacheStore) checkScalarVal(v []byte) error <span class="cov6" title="39">{
         if len(v) &gt; maxCacheScalarLen </span><span class="cov0" title="0">{
                 return fmt.Errorf("%w: value size", errCacheLimit)
         }</span>
-        <span class="cov7" title="36">return nil</span>
+        <span class="cov6" title="39">return nil</span>
 }
 
 func (s *cacheStore) checkElem(v []byte) error <span class="cov6" title="28">{
@@ -565,23 +1216,23 @@ func (s *cacheStore) checkElem(v []byte) error <span class="cov6" title="28">{
         <span class="cov6" title="28">return nil</span>
 }
 
-func (s *cacheStore) enforceKeysCap() error <span class="cov7" title="33">{
+func (s *cacheStore) enforceKeysCap() error <span class="cov6" title="36">{
         if len(s.data) &gt;= maxCacheKeys </span><span class="cov0" title="0">{
                 return fmt.Errorf("%w: too many keys", errCacheLimit)
         }</span>
-        <span class="cov7" title="33">return nil</span>
+        <span class="cov6" title="36">return nil</span>
 }
 
-func wallExpiry(ttlSec int64) *time.Time <span class="cov5" title="16">{
-        if ttlSec &lt;= 0 </span><span class="cov5" title="14">{
+func wallExpiry(ttlSec int64) *time.Time <span class="cov5" title="19">{
+        if ttlSec &lt;= 0 </span><span class="cov5" title="16">{
                 return nil
         }</span>
-        <span class="cov2" title="2">t := time.Now().Add(time.Duration(ttlSec) * time.Second)
+        <span class="cov2" title="3">t := time.Now().Add(time.Duration(ttlSec) * time.Second)
         return &amp;t</span>
 }
 
 // Set overwrites any prior value (scalar or list).
-func (s *cacheStore) Set(key, value []byte, ttlSec int64) error <span class="cov5" title="12">{
+func (s *cacheStore) Set(key, value []byte, ttlSec int64) error <span class="cov5" title="15">{
         now := time.Now()
         s.mu.Lock()
         defer s.mu.Unlock()
@@ -589,29 +1240,29 @@ func (s *cacheStore) Set(key, value []byte, ttlSec int64) error <span class="cov
         if err := s.checkKeyLen(key); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov5" title="12">if err := s.checkScalarVal(value); err != nil </span><span class="cov0" title="0">{
+        <span class="cov5" title="15">if err := s.checkScalarVal(value); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
 
-        <span class="cov5" title="12">k := string(key)
+        <span class="cov5" title="15">k := string(key)
         if e := s.data[k]; e != nil &amp;&amp; e.expired(now) </span><span class="cov0" title="0">{
                 s.deleteEntryLocked(k)
                 e = nil
         }</span>
-        <span class="cov5" title="12">if _, ok := s.data[k]; !ok </span><span class="cov4" title="9">{
+        <span class="cov5" title="15">if _, ok := s.data[k]; !ok </span><span class="cov4" title="12">{
                 if err := s.enforceKeysCap(); err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
         }
 
-        <span class="cov5" title="12">exp := wallExpiry(ttlSec)
+        <span class="cov5" title="15">exp := wallExpiry(ttlSec)
         s.data[k] = &amp;cacheEntry{kind: entryScalar, scalar: append([]byte(nil), value...), expiry: exp}
         s.broadcastKey(k) // wake pops if type changed
         return nil</span>
 }
 
 // Get returns value data and kind. ok=false on miss or invalid key.
-func (s *cacheStore) Get(key []byte) (scalar []byte, list [][]byte, setMembers [][]byte, kind entryKind, ok bool) <span class="cov5" title="15">{
+func (s *cacheStore) Get(key []byte) (scalar []byte, list [][]byte, setMembers [][]byte, kind entryKind, ok bool) <span class="cov5" title="23">{
         now := time.Now()
         s.mu.Lock()
         defer s.mu.Unlock()
@@ -619,20 +1270,20 @@ func (s *cacheStore) Get(key []byte) (scalar []byte, list [][]byte, setMembers [
         if err := s.checkKeyLen(key); err != nil </span><span class="cov0" title="0">{
                 return nil, nil, nil, entryScalar, false
         }</span>
-        <span class="cov5" title="15">k := string(key)
+        <span class="cov5" title="23">k := string(key)
         e, ok := s.entryLocked(k, now)
-        if !ok </span><span class="cov2" title="2">{
+        if !ok </span><span class="cov3" title="6">{
                 return nil, nil, nil, entryScalar, false
         }</span>
-        <span class="cov5" title="13">switch e.kind </span>{
-        case entryScalar:<span class="cov4" title="6">
+        <span class="cov5" title="17">switch e.kind </span>{
+        case entryScalar:<span class="cov4" title="10">
                 return append([]byte(nil), e.scalar...), nil, nil, entryScalar, true</span>
-        case entryList:<span class="cov4" title="6">
+        case entryList:<span class="cov3" title="6">
                 out := make([][]byte, len(e.list))
                 for i, b := range e.list </span><span class="cov4" title="7">{
                         out[i] = append([]byte(nil), b...)
                 }</span>
-                <span class="cov4" title="6">return nil, out, nil, entryList, true</span>
+                <span class="cov3" title="6">return nil, out, nil, entryList, true</span>
         case entrySet:<span class="cov1" title="1">
                 out := setMembersSorted(e.members)
                 return nil, nil, out, entrySet, true</span>
@@ -641,7 +1292,7 @@ func (s *cacheStore) Get(key []byte) (scalar []byte, list [][]byte, setMembers [
         }
 }
 
-func (s *cacheStore) Delete(key []byte) int <span class="cov3" title="4">{
+func (s *cacheStore) Delete(key []byte) int <span class="cov3" title="5">{
         now := time.Now()
         s.mu.Lock()
         defer s.mu.Unlock()
@@ -649,16 +1300,16 @@ func (s *cacheStore) Delete(key []byte) int <span class="cov3" title="4">{
         if err := s.checkKeyLen(key); err != nil </span><span class="cov0" title="0">{
                 return 0
         }</span>
-        <span class="cov3" title="4">k := string(key)
+        <span class="cov3" title="5">k := string(key)
         e := s.data[k]
         if e == nil </span><span class="cov1" title="1">{
                 return 0
         }</span>
-        <span class="cov2" title="3">if e.expired(now) </span><span class="cov0" title="0">{
+        <span class="cov3" title="4">if e.expired(now) </span><span class="cov0" title="0">{
                 s.deleteEntryLocked(k)
                 return 0
         }</span>
-        <span class="cov2" title="3">s.broadcastKey(k)
+        <span class="cov3" title="4">s.broadcastKey(k)
         s.deleteEntryLocked(k)
         return 1</span>
 }
@@ -681,14 +1332,14 @@ func (s *cacheStore) Append(key, value []byte) error <span class="cov5" title="1
                 e = nil
         }</span>
 
-        <span class="cov5" title="17">if e == nil </span><span class="cov5" title="12">{
+        <span class="cov5" title="17">if e == nil </span><span class="cov4" title="12">{
                 if err := s.enforceKeysCap(); err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
-                <span class="cov5" title="12">if 1 &gt; maxCacheListLen </span><span class="cov0" title="0">{
+                <span class="cov4" title="12">if 1 &gt; maxCacheListLen </span><span class="cov0" title="0">{
                         return fmt.Errorf("%w: list length", errCacheLimit)
                 }</span>
-                <span class="cov5" title="12">s.data[k] = &amp;cacheEntry{
+                <span class="cov4" title="12">s.data[k] = &amp;cacheEntry{
                         kind:   entryList,
                         list:   [][]byte{append([]byte(nil), value...)},
                         expiry: nil,
@@ -751,7 +1402,7 @@ func (s *cacheStore) Pop(key []byte, deadline *time.Time) ([]byte, bool) <span c
                 }</span>)
         }
 
-        <span class="cov5" title="17">for </span><span class="cov6" title="23">{
+        <span class="cov5" title="17">for </span><span class="cov5" title="23">{
                 if s.closing </span><span class="cov1" title="1">{
                         if timer != nil </span><span class="cov0" title="0">{
                                 timer.Stop()
@@ -759,7 +1410,7 @@ func (s *cacheStore) Pop(key []byte, deadline *time.Time) ([]byte, bool) <span c
                         <span class="cov1" title="1">s.mu.Unlock()
                         return nil, false</span>
                 }
-                <span class="cov6" title="22">now := time.Now()
+                <span class="cov5" title="22">now := time.Now()
                 e, exists := s.entryLocked(k, now)
                 if !exists </span><span class="cov2" title="2">{
                         if timer != nil </span><span class="cov0" title="0">{
@@ -768,21 +1419,21 @@ func (s *cacheStore) Pop(key []byte, deadline *time.Time) ([]byte, bool) <span c
                         <span class="cov2" title="2">s.mu.Unlock()
                         return nil, false</span>
                 }
-                <span class="cov6" title="20">if e.kind == entryScalar || e.kind == entrySet </span><span class="cov2" title="2">{
+                <span class="cov5" title="20">if e.kind == entryScalar || e.kind == entrySet </span><span class="cov2" title="2">{
                         if timer != nil </span><span class="cov0" title="0">{
                                 timer.Stop()
                         }</span>
                         <span class="cov2" title="2">s.mu.Unlock()
                         return nil, false</span>
                 }
-                <span class="cov6" title="18">if len(e.list) &gt; 0 </span><span class="cov5" title="11">{
+                <span class="cov5" title="18">if len(e.list) &gt; 0 </span><span class="cov4" title="11">{
                         v := e.list[0]
                         e.list = e.list[1:]
                         out := append([]byte(nil), v...)
                         if timer != nil </span><span class="cov0" title="0">{
                                 timer.Stop()
                         }</span>
-                        <span class="cov5" title="11">s.mu.Unlock()
+                        <span class="cov4" title="11">s.mu.Unlock()
                         return out, true</span>
                 }
 
@@ -794,7 +1445,7 @@ func (s *cacheStore) Pop(key []byte, deadline *time.Time) ([]byte, bool) <span c
                         return nil, false</span>
                 }
 
-                <span class="cov4" title="6">cond := s.condForKey(k)
+                <span class="cov3" title="6">cond := s.condForKey(k)
                 cond.Wait()</span>
         }
 }
@@ -815,12 +1466,12 @@ func setMembersSorted(m map[string][]byte) [][]byte <span class="cov2" title="3"
         <span class="cov2" title="3">return out</span>
 }
 
-func sortStrings(ss []string) <span class="cov3" title="4">{
+func sortStrings(ss []string) <span class="cov5" title="19">{
         sort.Strings(ss)
 }</span>
 
 // SAdd returns 1 if member was added, 0 if already present.
-func (s *cacheStore) SAdd(key, member []byte) (int, error) <span class="cov5" title="11">{
+func (s *cacheStore) SAdd(key, member []byte) (int, error) <span class="cov4" title="11">{
         now := time.Now()
         s.mu.Lock()
         defer s.mu.Unlock()
@@ -828,17 +1479,17 @@ func (s *cacheStore) SAdd(key, member []byte) (int, error) <span class="cov5" ti
         if err := s.checkKeyLen(key); err != nil </span><span class="cov0" title="0">{
                 return 0, err
         }</span>
-        <span class="cov5" title="11">if err := s.checkElem(member); err != nil </span><span class="cov0" title="0">{
+        <span class="cov4" title="11">if err := s.checkElem(member); err != nil </span><span class="cov0" title="0">{
                 return 0, err
         }</span>
-        <span class="cov5" title="11">k := string(key)
+        <span class="cov4" title="11">k := string(key)
         mk := string(member)
         e := s.data[k]
         if e != nil &amp;&amp; e.expired(now) </span><span class="cov0" title="0">{
                 s.deleteEntryLocked(k)
                 e = nil
         }</span>
-        <span class="cov5" title="11">if e != nil &amp;&amp; e.kind != entrySet </span><span class="cov2" title="2">{
+        <span class="cov4" title="11">if e != nil &amp;&amp; e.kind != entrySet </span><span class="cov2" title="2">{
                 return 0, errWrongType
         }</span>
         <span class="cov4" title="9">if e == nil </span><span class="cov4" title="8">{
@@ -914,7 +1565,7 @@ func (s *cacheStore) SMembers(key []byte) ([][]byte, error) <span class="cov3" t
 }
 
 // SetNX returns 1 if key was set, 0 if key already exists (any non-expired kind).
-func (s *cacheStore) SetNX(key, value []byte, ttlSec int64) (int, error) <span class="cov6" title="24">{
+func (s *cacheStore) SetNX(key, value []byte, ttlSec int64) (int, error) <span class="cov5" title="24">{
         now := time.Now()
         s.mu.Lock()
         defer s.mu.Unlock()
@@ -922,11 +1573,11 @@ func (s *cacheStore) SetNX(key, value []byte, ttlSec int64) (int, error) <span c
         if err := s.checkKeyLen(key); err != nil </span><span class="cov0" title="0">{
                 return 0, err
         }</span>
-        <span class="cov6" title="24">if err := s.checkScalarVal(value); err != nil </span><span class="cov0" title="0">{
+        <span class="cov5" title="24">if err := s.checkScalarVal(value); err != nil </span><span class="cov0" title="0">{
                 return 0, err
         }</span>
-        <span class="cov6" title="24">k := string(key)
-        if e, ok := s.entryLocked(k, now); ok &amp;&amp; e != nil </span><span class="cov6" title="20">{
+        <span class="cov5" title="24">k := string(key)
+        if e, ok := s.entryLocked(k, now); ok &amp;&amp; e != nil </span><span class="cov5" title="20">{
                 return 0, nil
         }</span>
         <span class="cov3" title="4">if err := s.enforceKeysCap(); err != nil </span><span class="cov0" title="0">{
@@ -995,7 +1646,7 @@ type pubSub struct {
         closing  bool
 }
 
-func newPubSub() *pubSub <span class="cov6" title="28">{
+func newPubSub() *pubSub <span class="cov6" title="41">{
         ps := &amp;pubSub{channels: make(map[string]*pubSubChannel)}
         return ps
 }</span>
@@ -1090,7 +1741,7 @@ func (ps *pubSub) Publish(channel, message []byte) (int, error) <span class="cov
         return n, nil</span>
 }
 
-func (ps *pubSub) Shutdown() <span class="cov6" title="27">{
+func (ps *pubSub) Shutdown() <span class="cov6" title="40">{
         ps.mu.Lock()
         ps.closing = true
         for _, ch := range ps.channels </span><span class="cov1" title="1">{
@@ -1099,63 +1750,63 @@ func (ps *pubSub) Shutdown() <span class="cov6" title="27">{
                 }</span>
                 <span class="cov1" title="1">ch.cond.Broadcast()</span>
         }
-        <span class="cov6" title="27">ps.mu.Unlock()</span>
+        <span class="cov6" title="40">ps.mu.Unlock()</span>
 }
 
-func checkPubSubName(channel []byte) error <span class="cov4" title="6">{
+func checkPubSubName(channel []byte) error <span class="cov3" title="6">{
         if len(channel) == 0 || len(channel) &gt; maxCacheKeyLen </span><span class="cov0" title="0">{
                 return fmt.Errorf("%w: channel size", errCacheLimit)
         }</span>
-        <span class="cov4" title="6">return nil</span>
+        <span class="cov3" title="6">return nil</span>
 }
 
 // --- RESP ---
 
-func respWriteSimpleString(w *bufio.Writer, s string) error <span class="cov5" title="11">{
+func respWriteSimpleString(w *bufio.Writer, s string) error <span class="cov6" title="28">{
         if _, err := fmt.Fprintf(w, "+%s\r\n", s); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov5" title="11">return w.Flush()</span>
+        <span class="cov6" title="28">return w.Flush()</span>
 }
 
-func respWriteError(w *bufio.Writer, msg string) error <span class="cov4" title="8">{
+func respWriteError(w *bufio.Writer, msg string) error <span class="cov4" title="13">{
         if _, err := fmt.Fprintf(w, "-ERR %s\r\n", sanitizeErrMsg(msg)); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov4" title="8">return w.Flush()</span>
+        <span class="cov4" title="13">return w.Flush()</span>
 }
 
-func respWriteInt(w *bufio.Writer, n int64) error <span class="cov4" title="8">{
+func respWriteInt(w *bufio.Writer, n int64) error <span class="cov4" title="9">{
         if _, err := fmt.Fprintf(w, ":%d\r\n", n); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov4" title="8">return w.Flush()</span>
+        <span class="cov4" title="9">return w.Flush()</span>
 }
 
-func respWriteBulk(w *bufio.Writer, b []byte) error <span class="cov4" title="9">{
-        if b == nil </span><span class="cov2" title="2">{
+func respWriteBulk(w *bufio.Writer, b []byte) error <span class="cov5" title="15">{
+        if b == nil </span><span class="cov3" title="4">{
                 if _, err := io.WriteString(w, "$-1\r\n"); err != nil </span><span class="cov0" title="0">{
                         return err
                 }</span>
-                <span class="cov2" title="2">return w.Flush()</span>
+                <span class="cov3" title="4">return w.Flush()</span>
         }
-        <span class="cov4" title="7">if _, err := fmt.Fprintf(w, "$%d\r\n", len(b)); err != nil </span><span class="cov0" title="0">{
+        <span class="cov4" title="11">if _, err := fmt.Fprintf(w, "$%d\r\n", len(b)); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov4" title="7">if _, err := w.Write(b); err != nil </span><span class="cov0" title="0">{
+        <span class="cov4" title="11">if _, err := w.Write(b); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov4" title="7">if _, err := io.WriteString(w, "\r\n"); err != nil </span><span class="cov0" title="0">{
+        <span class="cov4" title="11">if _, err := io.WriteString(w, "\r\n"); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov4" title="7">return w.Flush()</span>
+        <span class="cov4" title="11">return w.Flush()</span>
 }
 
-func respWriteArrayHeader(w *bufio.Writer, n int) error <span class="cov4" title="6">{
+func respWriteArrayHeader(w *bufio.Writer, n int) error <span class="cov3" title="6">{
         if _, err := fmt.Fprintf(w, "*%d\r\n", n); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov4" title="6">return nil</span>
+        <span class="cov3" title="6">return nil</span>
 }
 
 // respWriteArrayOfBulks writes *n followed by n bulk strings (no trailing flush until end).
@@ -1177,69 +1828,69 @@ func respWriteArrayOfBulks(w *bufio.Writer, elems [][]byte) error <span class="c
         <span class="cov3" title="4">return w.Flush()</span>
 }
 
-func respReadLine(r *bufio.Reader) ([]byte, error) <span class="cov10" title="166">{
+func respReadLine(r *bufio.Reader) ([]byte, error) <span class="cov10" title="325">{
         line, err := r.ReadBytes('\n')
-        if err != nil </span><span class="cov5" title="15">{
+        if err != nil </span><span class="cov6" title="28">{
                 return nil, err
         }</span>
-        <span class="cov9" title="151">if len(line) &lt; 2 || line[len(line)-2] != '\r' </span><span class="cov0" title="0">{
+        <span class="cov9" title="297">if len(line) &lt; 2 || line[len(line)-2] != '\r' </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("invalid line ending")
         }</span>
-        <span class="cov9" title="151">if len(line)-2 &gt; maxRESPProtoLineBytes </span><span class="cov0" title="0">{
+        <span class="cov9" title="297">if len(line)-2 &gt; maxRESPProtoLineBytes </span><span class="cov0" title="0">{
                 return nil, errCacheLimit
         }</span>
-        <span class="cov9" title="151">return line[:len(line)-2], nil</span>
+        <span class="cov9" title="297">return line[:len(line)-2], nil</span>
 }
 
-func respReadBulk(r *bufio.Reader) ([]byte, error) <span class="cov9" title="109">{
+func respReadBulk(r *bufio.Reader) ([]byte, error) <span class="cov9" title="200">{
         line, err := respReadLine(r)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov9" title="109">if len(line) &lt; 1 || line[0] != '$' </span><span class="cov0" title="0">{
+        <span class="cov9" title="200">if len(line) &lt; 1 || line[0] != '$' </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("expected bulk")
         }</span>
-        <span class="cov9" title="109">n, err := strconv.Atoi(string(line[1:]))
+        <span class="cov9" title="200">n, err := strconv.Atoi(string(line[1:]))
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov9" title="109">if n == -1 </span><span class="cov0" title="0">{
+        <span class="cov9" title="200">if n == -1 </span><span class="cov0" title="0">{
                 return nil, nil // null bulk in request? treat as empty
         }</span>
-        <span class="cov9" title="109">if n &lt; 0 || n &gt; maxCacheScalarLen </span><span class="cov0" title="0">{
+        <span class="cov9" title="200">if n &lt; 0 || n &gt; maxCacheScalarLen </span><span class="cov0" title="0">{
                 return nil, errCacheLimit
         }</span>
-        <span class="cov9" title="109">buf := make([]byte, n+2)
+        <span class="cov9" title="200">buf := make([]byte, n+2)
         if _, err := io.ReadFull(r, buf); err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov9" title="109">if buf[n] != '\r' || buf[n+1] != '\n' </span><span class="cov0" title="0">{
+        <span class="cov9" title="200">if buf[n] != '\r' || buf[n+1] != '\n' </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("bulk trailer")
         }</span>
-        <span class="cov9" title="109">return buf[:n], nil</span>
+        <span class="cov9" title="200">return buf[:n], nil</span>
 }
 
-func respReadArray(r *bufio.Reader) ([][]byte, error) <span class="cov8" title="57">{
+func respReadArray(r *bufio.Reader) ([][]byte, error) <span class="cov8" title="99">{
         line, err := respReadLine(r)
-        if err != nil </span><span class="cov5" title="15">{
+        if err != nil </span><span class="cov6" title="28">{
                 return nil, err
         }</span>
-        <span class="cov7" title="42">if len(line) &lt; 1 || line[0] != '*' </span><span class="cov0" title="0">{
+        <span class="cov7" title="71">if len(line) &lt; 1 || line[0] != '*' </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("expected array")
         }</span>
-        <span class="cov7" title="42">n, err := strconv.Atoi(string(line[1:]))
+        <span class="cov7" title="71">n, err := strconv.Atoi(string(line[1:]))
         if err != nil || n &lt; 1 || n &gt; 32 </span><span class="cov0" title="0">{
                 return nil, fmt.Errorf("bad array len")
         }</span>
-        <span class="cov7" title="42">out := make([][]byte, n)
-        for i := 0; i &lt; n; i++ </span><span class="cov9" title="109">{
+        <span class="cov7" title="71">out := make([][]byte, n)
+        for i := 0; i &lt; n; i++ </span><span class="cov9" title="200">{
                 b, err := respReadBulk(r)
                 if err != nil </span><span class="cov0" title="0">{
                         return nil, err
                 }</span>
-                <span class="cov9" title="109">out[i] = b</span>
+                <span class="cov9" title="200">out[i] = b</span>
         }
-        <span class="cov7" title="42">return out, nil</span>
+        <span class="cov7" title="71">return out, nil</span>
 }
 
 // --- IPC server (Unix socket on unix-like OS; loopback TCP on Windows) ---
@@ -1247,8 +1898,11 @@ func respReadArray(r *bufio.Reader) ([][]byte, error) <span class="cov8" title="
 type cacheServer struct {
         store       *cacheStore
         pubsub      *pubSub
+        cluster     *clusterCache
         ln          net.Listener
         done        chan struct{}
+        peerLn      net.Listener
+        peerDone    chan struct{}
         closeMu     sync.Mutex
         closed      bool
         requireAuth bool
@@ -1258,12 +1912,12 @@ type cacheServer struct {
         sockDir string // non-empty when using a Unix socket — removed on Close
 }
 
-func generateSecretToken() (string, error) <span class="cov6" title="22">{
+func generateSecretToken() (string, error) <span class="cov6" title="35">{
         b := make([]byte, 32)
         if _, err := rand.Read(b); err != nil </span><span class="cov0" title="0">{
                 return "", err
         }</span>
-        <span class="cov6" title="22">return hex.EncodeToString(b), nil</span>
+        <span class="cov6" title="35">return hex.EncodeToString(b), nil</span>
 }
 
 func startCacheServer() (*cacheServer, error) <span class="cov6" title="26">{
@@ -1273,23 +1927,23 @@ func startCacheServer() (*cacheServer, error) <span class="cov6" title="26">{
         <span class="cov6" title="26">return startCacheServerUnixSocket()</span>
 }
 
-func startCacheServerForIsolation(isolation *IsolationConfig) (*cacheServer, error) <span class="cov5" title="13">{
+func startCacheServerForIsolation(isolation *IsolationConfig) (*cacheServer, error) <span class="cov4" title="13">{
         if isolation != nil &amp;&amp; isolation.usesDocker() </span><span class="cov1" title="1">{
                 return startCacheServerTCPOnly()
         }</span>
-        <span class="cov5" title="12">return startCacheServer()</span>
+        <span class="cov4" title="12">return startCacheServer()</span>
 }
 
-func startCacheServerTCPOnly() (*cacheServer, error) <span class="cov2" title="2">{
+func startCacheServerTCPOnly() (*cacheServer, error) <span class="cov5" title="15">{
         token, err := generateSecretToken()
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov2" title="2">ln, err := net.Listen("tcp", "127.0.0.1:0")
+        <span class="cov5" title="15">ln, err := net.Listen("tcp", "127.0.0.1:0")
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov2" title="2">s := &amp;cacheServer{
+        <span class="cov5" title="15">s := &amp;cacheServer{
                 store:       newCacheStore(),
                 pubsub:      newPubSub(),
                 ln:          ln,
@@ -1337,82 +1991,103 @@ func startCacheServerUnixSocket() (*cacheServer, error) <span class="cov6" title
         return s, nil</span>
 }
 
-func (s *cacheServer) Addr() string <span class="cov7" title="35">{ return s.addr }</span>
+func (s *cacheServer) Addr() string <span class="cov6" title="38">{ return s.addr }</span>
 
 // Token returns the shared-secret for TCP cache clients, or empty when auth is not required.
-func (s *cacheServer) Token() string <span class="cov5" title="13">{ return s.token }</span>
+func (s *cacheServer) Token() string <span class="cov5" title="16">{ return s.token }</span>
 
-func (s *cacheServer) Close() error <span class="cov6" title="27">{
+func (s *cacheServer) Close() error <span class="cov6" title="40">{
         s.closeMu.Lock()
         if s.closed </span><span class="cov0" title="0">{
                 s.closeMu.Unlock()
                 return nil
         }</span>
-        <span class="cov6" title="27">s.closed = true
+        <span class="cov6" title="40">s.closed = true
         s.closeMu.Unlock()
         s.store.Shutdown()
         s.pubsub.Shutdown()
         err := s.ln.Close()
-        &lt;-s.done
-        if s.sockDir != "" </span><span class="cov6" title="25">{
+        if s.peerLn != nil </span><span class="cov4" title="13">{
+                if peerErr := s.peerLn.Close(); peerErr != nil &amp;&amp; err == nil </span><span class="cov0" title="0">{
+                        err = peerErr
+                }</span>
+        }
+        <span class="cov6" title="40">&lt;-s.done
+        if s.peerDone != nil </span><span class="cov4" title="13">{
+                &lt;-s.peerDone
+        }</span>
+        <span class="cov6" title="40">if s.sockDir != "" </span><span class="cov6" title="25">{
                 _ = os.RemoveAll(s.sockDir)
         }</span>
-        <span class="cov6" title="27">return err</span>
+        <span class="cov6" title="40">return err</span>
 }
 
-func (s *cacheServer) acceptLoop() <span class="cov6" title="28">{
+func (s *cacheServer) acceptLoop() <span class="cov6" title="41">{
         defer close(s.done)
-        for </span><span class="cov7" title="50">{
+        for </span><span class="cov7" title="66">{
                 conn, err := s.ln.Accept()
-                if err != nil </span><span class="cov6" title="27">{
+                if err != nil </span><span class="cov6" title="40">{
                         return
                 }</span>
-                <span class="cov6" title="22">if tcp, ok := conn.(*net.TCPConn); ok </span><span class="cov2" title="3">{
+                <span class="cov6" title="25">if tcp, ok := conn.(*net.TCPConn); ok </span><span class="cov3" title="6">{
                         _ = tcp.SetNoDelay(true)
                 }</span>
-                <span class="cov6" title="22">go s.handleConn(conn)</span>
+                <span class="cov6" title="25">go s.handleConn(conn)</span>
         }
 }
 
-func (s *cacheServer) handleConn(conn net.Conn) <span class="cov6" title="22">{
+func (s *cacheServer) handleConn(conn net.Conn) <span class="cov6" title="25">{
         defer conn.Close()
         r := bufio.NewReader(conn)
         w := bufio.NewWriter(conn)
         authenticated := !s.requireAuth
-        for </span><span class="cov8" title="57">{
+        for </span><span class="cov7" title="66">{
                 parts, err := respReadArray(r)
-                if err != nil </span><span class="cov5" title="15">{
-                        if errors.Is(err, io.EOF) </span><span class="cov5" title="15">{
+                if err != nil </span><span class="cov5" title="18">{
+                        if errors.Is(err, io.EOF) </span><span class="cov5" title="18">{
                                 return
                         }</span>
                         <span class="cov0" title="0">_ = respWriteError(w, err.Error())
                         return</span>
                 }
-                <span class="cov7" title="42">if len(parts) == 0 </span><span class="cov0" title="0">{
+                <span class="cov7" title="48">if len(parts) == 0 </span><span class="cov0" title="0">{
                         _ = respWriteError(w, "empty command")
                         return
                 }</span>
-                <span class="cov7" title="42">cmd := strings.ToUpper(string(parts[0]))
-                if !authenticated </span><span class="cov2" title="3">{
+                <span class="cov7" title="48">cmd := strings.ToUpper(string(parts[0]))
+                if !authenticated </span><span class="cov3" title="6">{
                         if cmd != "CSAUTH" || len(parts) != 2 || subtle.ConstantTimeCompare(parts[1], []byte(s.token)) != 1 </span><span class="cov2" title="2">{
                                 _ = respWriteError(w, "NOAUTH Authentication required")
                                 return
                         }</span>
-                        <span class="cov1" title="1">authenticated = true
+                        <span class="cov3" title="4">authenticated = true
                         _ = respWriteSimpleString(w, "OK")
                         _ = w.Flush()
                         continue</span>
                 }
-                <span class="cov7" title="39">switch cmd </span>{
+                <span class="cov6" title="42">switch cmd </span>{
                 case "CSQUIT":<span class="cov1" title="1">
                         _ = respWriteSimpleString(w, "OK")
                         return</span>
-                case "CSGET":<span class="cov4" title="6">
+                case "CSGET":<span class="cov4" title="7">
                         if len(parts) != 2 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSGET")
                                 return
                         }</span>
-                        <span class="cov4" title="6">scalar, list, _, kind, ok := s.store.Get(parts[1])
+                        <span class="cov4" title="7">if s.cluster != nil </span><span class="cov1" title="1">{
+                                scalar, ok, err := s.cluster.Get(parts[1])
+                                if err != nil </span><span class="cov0" title="0">{
+                                        _ = respWriteError(w, err.Error())
+                                        continue</span>
+                                }
+                                <span class="cov1" title="1">if !ok </span><span class="cov0" title="0">{
+                                        _ = respWriteBulk(w, nil)
+                                        continue</span>
+                                }
+                                <span class="cov1" title="1">_ = respWriteBulk(w, scalar)
+                                continue</span>
+                        }
+                        <span class="cov3" title="6">scalar, list, _, kind, ok := s.store.Get(parts[1])
                         if !ok </span><span class="cov1" title="1">{
                                 _ = respWriteBulk(w, nil) // $-1
                                 continue</span>
@@ -1438,14 +2113,23 @@ func (s *cacheServer) handleConn(conn net.Conn) <span class="cov6" title="22">{
                                 _ = respWriteError(w, "wrong number of arguments for CSDEL")
                                 return
                         }</span>
-                        <span class="cov1" title="1">n := s.store.Delete(parts[1])
-                        _ = respWriteInt(w, int64(n))</span>
-                case "CSSET":<span class="cov3" title="4">
+                        <span class="cov1" title="1">var n int
+                        if s.cluster != nil </span><span class="cov0" title="0">{
+                                n, err = s.cluster.Delete(parts[1])
+                                if err != nil </span><span class="cov0" title="0">{
+                                        _ = respWriteError(w, err.Error())
+                                        continue</span>
+                                }
+                        } else<span class="cov1" title="1"> {
+                                n = s.store.Delete(parts[1])
+                        }</span>
+                        <span class="cov1" title="1">_ = respWriteInt(w, int64(n))</span>
+                case "CSSET":<span class="cov3" title="5">
                         if len(parts) != 3 &amp;&amp; len(parts) != 4 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSSET")
                                 return
                         }</span>
-                        <span class="cov3" title="4">var ttl int64
+                        <span class="cov3" title="5">var ttl int64
                         if len(parts) == 4 &amp;&amp; len(parts[3]) &gt; 0 </span><span class="cov0" title="0">{
                                 t, err := strconv.ParseInt(string(parts[3]), 10, 64)
                                 if err != nil || t &lt; 0 </span><span class="cov0" title="0">{
@@ -1454,13 +2138,23 @@ func (s *cacheServer) handleConn(conn net.Conn) <span class="cov6" title="22">{
                                 }</span>
                                 <span class="cov0" title="0">ttl = t</span>
                         }
-                        <span class="cov3" title="4">if err := s.store.Set(parts[1], parts[2], ttl); err != nil </span><span class="cov0" title="0">{
-                                _ = respWriteError(w, err.Error())
+                        <span class="cov3" title="5">var setErr error
+                        if s.cluster != nil </span><span class="cov1" title="1">{
+                                setErr = s.cluster.Set(parts[1], parts[2], ttl)
+                        }</span> else<span class="cov3" title="4"> {
+                                setErr = s.store.Set(parts[1], parts[2], ttl)
+                        }</span>
+                        <span class="cov3" title="5">if setErr != nil </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, setErr.Error())
                                 continue</span>
                         }
-                        <span class="cov3" title="4">_ = respWriteSimpleString(w, "OK")</span>
-                case "CSAPPEND":<span class="cov3" title="5">
-                        if len(parts) != 3 </span><span class="cov0" title="0">{
+                        <span class="cov3" title="5">_ = respWriteSimpleString(w, "OK")</span>
+                case "CSAPPEND":<span class="cov3" title="6">
+                        if s.cluster != nil </span><span class="cov1" title="1">{
+                                _ = respWriteError(w, clusterUnsupportedError)
+                                continue</span>
+                        }
+                        <span class="cov3" title="5">if len(parts) != 3 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSAPPEND")
                                 return
                         }</span>
@@ -1474,7 +2168,11 @@ func (s *cacheServer) handleConn(conn net.Conn) <span class="cov6" title="22">{
                         }
                         <span class="cov3" title="5">_ = respWriteSimpleString(w, "OK")</span>
                 case "CSPOP":<span class="cov4" title="8">
-                        if len(parts) != 2 &amp;&amp; len(parts) != 3 </span><span class="cov0" title="0">{
+                        if s.cluster != nil </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, clusterUnsupportedError)
+                                continue</span>
+                        }
+                        <span class="cov4" title="8">if len(parts) != 2 &amp;&amp; len(parts) != 3 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSPOP")
                                 return
                         }</span>
@@ -1496,7 +2194,11 @@ func (s *cacheServer) handleConn(conn net.Conn) <span class="cov6" title="22">{
                         }
                         <span class="cov2" title="3">_ = respWriteBulk(w, v)</span>
                 case "CSSADD":<span class="cov2" title="3">
-                        if len(parts) != 3 </span><span class="cov0" title="0">{
+                        if s.cluster != nil </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, clusterUnsupportedError)
+                                continue</span>
+                        }
+                        <span class="cov2" title="3">if len(parts) != 3 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSSADD")
                                 return
                         }</span>
@@ -1511,7 +2213,11 @@ func (s *cacheServer) handleConn(conn net.Conn) <span class="cov6" title="22">{
                         }
                         <span class="cov2" title="3">_ = respWriteInt(w, int64(n))</span>
                 case "CSSREM":<span class="cov0" title="0">
-                        if len(parts) != 3 </span><span class="cov0" title="0">{
+                        if s.cluster != nil </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, clusterUnsupportedError)
+                                continue</span>
+                        }
+                        <span class="cov0" title="0">if len(parts) != 3 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSSREM")
                                 return
                         }</span>
@@ -1526,7 +2232,11 @@ func (s *cacheServer) handleConn(conn net.Conn) <span class="cov6" title="22">{
                         }
                         <span class="cov0" title="0">_ = respWriteInt(w, int64(n))</span>
                 case "CSSMEMBERS":<span class="cov2" title="2">
-                        if len(parts) != 2 </span><span class="cov0" title="0">{
+                        if s.cluster != nil </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, clusterUnsupportedError)
+                                continue</span>
+                        }
+                        <span class="cov2" title="2">if len(parts) != 2 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSSMEMBERS")
                                 return
                         }</span>
@@ -1548,7 +2258,11 @@ func (s *cacheServer) handleConn(conn net.Conn) <span class="cov6" title="22">{
                         }
                         <span class="cov1" title="1">_ = respWriteArrayOfBulks(w, members)</span>
                 case "CSSETNX":<span class="cov2" title="2">
-                        if len(parts) != 3 &amp;&amp; len(parts) != 4 </span><span class="cov0" title="0">{
+                        if s.cluster != nil </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, clusterUnsupportedError)
+                                continue</span>
+                        }
+                        <span class="cov2" title="2">if len(parts) != 3 &amp;&amp; len(parts) != 4 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSSETNX")
                                 return
                         }</span>
@@ -1568,7 +2282,11 @@ func (s *cacheServer) handleConn(conn net.Conn) <span class="cov6" title="22">{
                         }
                         <span class="cov2" title="2">_ = respWriteInt(w, int64(n))</span>
                 case "CSKEYS":<span class="cov2" title="2">
-                        if len(parts) != 1 &amp;&amp; len(parts) != 2 &amp;&amp; len(parts) != 3 </span><span class="cov0" title="0">{
+                        if s.cluster != nil </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, clusterUnsupportedError)
+                                continue</span>
+                        }
+                        <span class="cov2" title="2">if len(parts) != 1 &amp;&amp; len(parts) != 2 &amp;&amp; len(parts) != 3 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSKEYS")
                                 return
                         }</span>
@@ -1599,7 +2317,11 @@ func (s *cacheServer) handleConn(conn net.Conn) <span class="cov6" title="22">{
                         }
                         <span class="cov1" title="1">_ = respWriteArrayOfBulks(w, keys)</span>
                 case "CSPUBLISH":<span class="cov2" title="2">
-                        if len(parts) != 3 </span><span class="cov0" title="0">{
+                        if s.cluster != nil </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, clusterUnsupportedError)
+                                continue</span>
+                        }
+                        <span class="cov2" title="2">if len(parts) != 3 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSPUBLISH")
                                 return
                         }</span>
@@ -1610,7 +2332,11 @@ func (s *cacheServer) handleConn(conn net.Conn) <span class="cov6" title="22">{
                         }
                         <span class="cov2" title="2">_ = respWriteInt(w, int64(n))</span>
                 case "CSSUBSCRIBE":<span class="cov2" title="3">
-                        if len(parts) != 3 </span><span class="cov0" title="0">{
+                        if s.cluster != nil </span><span class="cov0" title="0">{
+                                _ = respWriteError(w, clusterUnsupportedError)
+                                continue</span>
+                        }
+                        <span class="cov2" title="3">if len(parts) != 3 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSSUBSCRIBE")
                                 return
                         }</span>
@@ -1634,7 +2360,7 @@ func (s *cacheServer) handleConn(conn net.Conn) <span class="cov6" title="22">{
 }
 </pre>
 		
-		<pre class="file" id="file2" style="display: none">// Caddy plugin to serve Python apps.
+		<pre class="file" id="file3" style="display: none">// Caddy plugin to serve Python apps.
 package caddysnake
 
 import (
@@ -1808,6 +2534,9 @@ type CaddySnake struct {
         EnvVars map[string]string `json:"env_vars,omitempty"`
         // Worker isolation backend. Omit or "none" for local subprocess workers; "docker" runs each worker in a container.
         Isolation *IsolationConfig `json:"isolation,omitempty"`
+        // Cache topology. Omit or use mode "local" for the in-process cache;
+        // mode "cluster" enables authenticated static-peer scalar storage.
+        Cache *CacheConfig `json:"cache,omitempty"`
         // Dynamic mode limits (ignored when module/working_dir/venv have no placeholders).
         // MaxDynamicApps: empty uses env/default (CADDYSNAKE_MAX_DYNAMIC_APPS, usually 128);
         // a positive value sets the site cap (0 is rejected).
@@ -1831,8 +2560,8 @@ type CaddySnake struct {
 // CLI note: pass indefinite as --start-timeout=-1 (equals form) or
 // --start-timeout forever. A bare "--start-timeout -1" is parsed as flags by
 // Cobra/pflag, not as a string value.
-func parseStartTimeout(s string) (time.Duration, error) <span class="cov8" title="48">{
-        if s == "" </span><span class="cov7" title="34">{
+func parseStartTimeout(s string) (time.Duration, error) <span class="cov8" title="51">{
+        if s == "" </span><span class="cov7" title="37">{
                 return DefaultStartTimeout, nil
         }</span>
         <span class="cov6" title="14">switch strings.ToLower(s) </span>{
@@ -1860,8 +2589,8 @@ func effectiveStartTimeout(d time.Duration) time.Duration <span class="cov6" tit
 // parseRequestBodyMaxSize parses a Caddyfile/JSON/CLI request body size.
 // Empty means unlimited (0). Values use github.com/dustin/go-humanize sizes
 // (1KB = 1000, 1KiB = 1024), matching Caddy's request_body max_size.
-func parseRequestBodyMaxSize(s string) (int64, error) <span class="cov7" title="27">{
-        if s == "" </span><span class="cov5" title="9">{
+func parseRequestBodyMaxSize(s string) (int64, error) <span class="cov7" title="28">{
+        if s == "" </span><span class="cov5" title="10">{
                 return 0, nil
         }</span>
         <span class="cov6" title="18">n, err := humanize.ParseBytes(s)
@@ -1960,14 +2689,14 @@ func limitRequestBody(w http.ResponseWriter, r *http.Request, max int64) error <
 
 // effectivePythonRuntime returns the runtime string passed to the Python worker.
 // When Runtime is empty: sync for WSGI, gevent for ESGI, uvloop for ASGI.
-func effectivePythonRuntime(iface, runtime string) string <span class="cov7" title="39">{
+func effectivePythonRuntime(iface, runtime string) string <span class="cov8" title="42">{
         if iface == "asgi" &amp;&amp; runtime == "libuv" </span><span class="cov1" title="1">{
                 runtime = "uvloop" // legacy alias; configuration name is uvloop
         }</span>
-        <span class="cov7" title="39">if runtime != "" </span><span class="cov3" title="3">{
+        <span class="cov8" title="42">if runtime != "" </span><span class="cov3" title="3">{
                 return runtime
         }</span>
-        <span class="cov7" title="36">if iface == "asgi" </span><span class="cov6" title="15">{
+        <span class="cov7" title="39">if iface == "asgi" </span><span class="cov6" title="18">{
                 return "uvloop"
         }</span>
         <span class="cov6" title="21">if iface == "esgi" </span><span class="cov1" title="1">{
@@ -1976,7 +2705,7 @@ func effectivePythonRuntime(iface, runtime string) string <span class="cov7" tit
         <span class="cov6" title="20">return "sync"</span>
 }
 
-func validatePythonRuntime(iface, runtime string) error <span class="cov7" title="27">{
+func validatePythonRuntime(iface, runtime string) error <span class="cov7" title="30">{
         eff := effectivePythonRuntime(iface, runtime)
         switch iface </span>{
         case "wsgi":<span class="cov6" title="16">
@@ -1987,26 +2716,26 @@ func validatePythonRuntime(iface, runtime string) error <span class="cov7" title
                 if eff != "gevent" </span><span class="cov1" title="1">{
                         return fmt.Errorf("esgi runtime must be gevent, got %q", eff)
                 }</span>
-        case "asgi":<span class="cov5" title="9">
+        case "asgi":<span class="cov5" title="12">
                 if eff != "native" &amp;&amp; eff != "uvloop" </span><span class="cov1" title="1">{
                         return fmt.Errorf("asgi runtime must be native or uvloop, got %q", eff)
                 }</span>
         default:<span class="cov0" title="0">
                 return fmt.Errorf("unknown python interface %q", iface)</span>
         }
-        <span class="cov7" title="25">return nil</span>
+        <span class="cov7" title="28">return nil</span>
 }
 
 // UnmarshalCaddyfile implements caddyfile.Unmarshaler.
-func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span class="cov8" title="53">{
-        for d.Next() </span><span class="cov8" title="53">{
+func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span class="cov8" title="54">{
+        for d.Next() </span><span class="cov8" title="54">{
                 args := d.RemainingArgs()
                 if len(args) == 1 </span><span class="cov3" title="4">{
                         f.ModuleWsgi = args[0]
-                }</span> else<span class="cov8" title="49"> if len(args) == 0 </span><span class="cov8" title="48">{
-                        for nesting := d.Nesting(); d.NextBlock(nesting); </span><span class="cov10" title="113">{
+                }</span> else<span class="cov8" title="50"> if len(args) == 0 </span><span class="cov8" title="49">{
+                        for nesting := d.Nesting(); d.NextBlock(nesting); </span><span class="cov10" title="115">{
                                 switch d.Val() </span>{
-                                case "module_asgi":<span class="cov7" title="25">
+                                case "module_asgi":<span class="cov7" title="26">
                                         if !d.Args(&amp;f.ModuleAsgi) </span><span class="cov1" title="1">{
                                                 return d.Errf("expected exactly one argument for module_asgi")
                                         }</span>
@@ -2073,6 +2802,10 @@ func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span clas
                                         if err := parseIsolationCaddyfile(d, &amp;f.Isolation); err != nil </span><span class="cov0" title="0">{
                                                 return err
                                         }</span>
+                                case "cache":<span class="cov1" title="1">
+                                        if err := parseCacheCaddyfile(d, &amp;f.Cache); err != nil </span><span class="cov0" title="0">{
+                                                return err
+                                        }</span>
                                 case "request_body":<span class="cov5" title="9">
                                         if err := parseRequestBodyCaddyfile(d, f); err != nil </span><span class="cov3" title="3">{
                                                 return err
@@ -2089,7 +2822,7 @@ func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span clas
                         return d.ArgErr()
                 }</span>
         }
-        <span class="cov7" title="38">return nil</span>
+        <span class="cov7" title="39">return nil</span>
 }
 
 // CaddyModule returns the Caddy module information.
@@ -2105,9 +2838,9 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
         var err error
         f.logger = ctx.Logger(f)
 
-        cs, err := startCacheServerForIsolation(f.Isolation)
+        cs, err := startCacheServerForIsolationWithConfig(ctx, f.Isolation, f.Cache)
         if err != nil </span><span class="cov0" title="0">{
-                return fmt.Errorf("in-process cache: %w", err)
+                return fmt.Errorf("cache: %w", err)
         }</span>
         <span class="cov5" title="12">f.cacheSrv = cs
         cacheAddr := cs.Addr()
@@ -2271,33 +3004,33 @@ func (f *CaddySnake) provisionDynamic(workers int, cacheAddr, cacheToken string,
 }
 
 // Validate implements caddy.Validator.
-func (m *CaddySnake) Validate() error <span class="cov7" title="29">{
+func (m *CaddySnake) Validate() error <span class="cov7" title="32">{
         n := 0
         if m.ModuleWsgi != "" </span><span class="cov6" title="17">{
                 n++
         }</span>
-        <span class="cov7" title="29">if m.ModuleAsgi != "" </span><span class="cov5" title="10">{
+        <span class="cov7" title="32">if m.ModuleAsgi != "" </span><span class="cov5" title="13">{
                 n++
         }</span>
-        <span class="cov7" title="29">if m.ModuleEsgi != "" </span><span class="cov2" title="2">{
+        <span class="cov7" title="32">if m.ModuleEsgi != "" </span><span class="cov2" title="2">{
                 n++
         }</span>
-        <span class="cov7" title="29">if n != 1 </span><span class="cov2" title="2">{
+        <span class="cov7" title="32">if n != 1 </span><span class="cov2" title="2">{
                 return errors.New("exactly one of module_wsgi, module_asgi, or module_esgi is required")
         }</span>
-        <span class="cov7" title="27">var iface string
+        <span class="cov7" title="30">var iface string
         switch </span>{
         case m.ModuleWsgi != "":<span class="cov6" title="16">
                 iface = "wsgi"</span>
-        case m.ModuleAsgi != "":<span class="cov5" title="9">
+        case m.ModuleAsgi != "":<span class="cov5" title="12">
                 iface = "asgi"</span>
         default:<span class="cov2" title="2">
                 iface = "esgi"</span>
         }
-        <span class="cov7" title="27">if err := validatePythonRuntime(iface, m.Runtime); err != nil </span><span class="cov2" title="2">{
+        <span class="cov7" title="30">if err := validatePythonRuntime(iface, m.Runtime); err != nil </span><span class="cov2" title="2">{
                 return err
         }</span>
-        <span class="cov7" title="25">if m.Workers != "" </span><span class="cov5" title="11">{
+        <span class="cov7" title="28">if m.Workers != "" </span><span class="cov5" title="11">{
                 w, err := strconv.Atoi(m.Workers)
                 if err != nil || w &lt; 0 </span><span class="cov2" title="2">{
                         return fmt.Errorf("invalid workers value: %s", m.Workers)
@@ -2306,29 +3039,32 @@ func (m *CaddySnake) Validate() error <span class="cov7" title="29">{
                         return fmt.Errorf("workers value %d exceeds maximum of %d", w, maxPythonWorkers)
                 }</span>
         }
-        <span class="cov6" title="22">if _, err := parseStartTimeout(m.StartTimeout); err != nil </span><span class="cov0" title="0">{
+        <span class="cov7" title="25">if _, err := parseStartTimeout(m.StartTimeout); err != nil </span><span class="cov0" title="0">{
                 return err
         }</span>
-        <span class="cov6" title="22">if m.Lifespan != "" &amp;&amp; m.Lifespan != "on" &amp;&amp; m.Lifespan != "off" </span><span class="cov1" title="1">{
+        <span class="cov7" title="25">if m.Lifespan != "" &amp;&amp; m.Lifespan != "on" &amp;&amp; m.Lifespan != "off" </span><span class="cov1" title="1">{
                 return fmt.Errorf("lifespan must be 'on' or 'off', got: %s", m.Lifespan)
         }</span>
-        <span class="cov6" title="21">if err := validateEnvVars(m.EnvVars); err != nil </span><span class="cov1" title="1">{
+        <span class="cov7" title="24">if err := validateEnvVars(m.EnvVars); err != nil </span><span class="cov1" title="1">{
                 return err
         }</span>
-        <span class="cov6" title="20">if err := m.validateIsolation(); err != nil </span><span class="cov3" title="4">{
+        <span class="cov6" title="23">if err := m.validateIsolation(); err != nil </span><span class="cov3" title="4">{
                 return err
         }</span>
-        <span class="cov6" title="16">if m.Isolation != nil &amp;&amp; m.Isolation.usesDocker() &amp;&amp; runtime.GOOS == "windows" </span><span class="cov0" title="0">{
+        <span class="cov6" title="19">if err := m.Cache.validate(); err != nil </span><span class="cov2" title="2">{
+                return err
+        }</span>
+        <span class="cov6" title="17">if m.Isolation != nil &amp;&amp; m.Isolation.usesDocker() &amp;&amp; runtime.GOOS == "windows" </span><span class="cov0" title="0">{
                 return fmt.Errorf("isolation docker is not supported on windows")
         }</span>
-        <span class="cov6" title="16">if _, err := parseDynamicAppLimits(m.MaxDynamicApps); err != nil </span><span class="cov3" title="3">{
+        <span class="cov6" title="17">if _, err := parseDynamicAppLimits(m.MaxDynamicApps); err != nil </span><span class="cov3" title="3">{
                 return err
         }</span>
-        <span class="cov5" title="13">nBytes, err := parseRequestBodyMaxSize(m.RequestBodyMaxSize)
+        <span class="cov6" title="14">nBytes, err := parseRequestBodyMaxSize(m.RequestBodyMaxSize)
         if err != nil </span><span class="cov1" title="1">{
                 return err
         }</span>
-        <span class="cov5" title="12">m.requestBodyMaxBytes = nBytes
+        <span class="cov5" title="13">m.requestBodyMaxBytes = nBytes
         return nil</span>
 }
 
@@ -2475,10 +3211,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov8" title="56">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov7" title="26">{
+        if b == nil </span><span class="cov6" title="21">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov7" title="30">return *b.(*[]byte)</span>
+        <span class="cov7" title="35">return *b.(*[]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov8" title="56">{
@@ -2697,7 +3433,7 @@ func waitForUnixSocket(path string, timeout time.Duration, exited &lt;-chan erro
         }</span>
         <span class="cov6" title="23">warned := false
         var dialer net.Dialer
-        for </span><span class="cov9" title="67">{
+        for </span><span class="cov8" title="67">{
                 if err := checkWorkerExited(exited, path, "unix socket"); err != nil </span><span class="cov1" title="1">{
                         return err
                 }</span>
@@ -2832,6 +3568,9 @@ func init() <span class="cov1" title="1">{
                         "[--static-path &lt;path&gt;] [--static-route &lt;route&gt;] " +
                         "[--runtime &lt;name&gt;] [--lifespan on|off] " +
                         "[--isolation none|docker] [--isolation-image &lt;image&gt;] " +
+                        "[--cache-mode local|cluster] [--cache-listen &lt;addr&gt;] " +
+                        "[--cache-advertise &lt;addr&gt;] [--cache-peer &lt;addr&gt;] " +
+                        "[--cache-namespace &lt;name&gt;] [--cache-secret &lt;secret&gt;] " +
                         "[--max-dynamic-apps &lt;count&gt;] " +
                         "[--request-body-max-size &lt;size&gt;] " +
                         "[--debug] [--access-logs] [--autoreload]",
@@ -2841,7 +3580,7 @@ A Python WSGI, ASGI, or ESGI server designed for apps and frameworks.
 
 Python-block options mirror the Caddyfile python directive (workers, venv,
 working_dir, env_file, env_var, start_timeout, runtime, lifespan, autoreload,
-python_path, request_body). CLI-only flags cover listen address, HTTPS domain, and static files.
+python_path, cache, request_body). CLI-only flags cover listen address, HTTPS domain, and static files.
 
 For an indefinite readiness wait use --start-timeout=-1 (equals form) or
 --start-timeout forever. Do not pass a bare "-1" as a separate argv token;
@@ -2878,6 +3617,12 @@ Ensure DNS A/AAAA records are correctly set up if using a public domain for secu
                         cmd.Flags().String("isolation-memory", "", "Docker memory limit for isolated workers (e.g. 512m)")
                         cmd.Flags().String("isolation-cpus", "", "Docker CPU limit for isolated workers (e.g. 1.0)")
                         cmd.Flags().Bool("isolation-read-only", false, "Mount container root filesystem read-only for isolated workers")
+                        cmd.Flags().String("cache-mode", "", "Cache topology: local (default) or cluster")
+                        cmd.Flags().String("cache-listen", "", "TCP host:port for cluster peer RPC")
+                        cmd.Flags().String("cache-advertise", "", "Dialable host:port identifying this cluster peer")
+                        cmd.Flags().StringSlice("cache-peer", nil, "Static cluster peer host:port (repeatable)")
+                        cmd.Flags().String("cache-namespace", "", "Cluster cache namespace shared by all peers")
+                        cmd.Flags().String("cache-secret", "", "Cluster peer shared secret (16-4096 bytes)")
                         cmd.Flags().String("max-dynamic-apps", "", "Max distinct dynamic Python apps (empty = env/default, usually 128)")
                         cmd.Flags().String("request-body-max-size", "", "Maximum HTTP request body size (e.g. 1KiB, 2GB). Empty means unlimited.")
                         cmd.RunE = caddycmd.WrapCommandFuncForCobra(pythonServer)
@@ -2914,6 +3659,11 @@ func pythonServer(fs caddycmd.Flags) (int, error) <span class="cov0" title="0">{
         isolationMemory := fs.String("isolation-memory")
         isolationCPUs := fs.String("isolation-cpus")
         isolationReadOnly := fs.Bool("isolation-read-only")
+        cacheMode := fs.String("cache-mode")
+        cacheListen := fs.String("cache-listen")
+        cacheAdvertise := fs.String("cache-advertise")
+        cacheNamespace := fs.String("cache-namespace")
+        cacheSecret := fs.String("cache-secret")
         envFiles, err := fs.GetStringSlice("env-file")
         if err != nil </span><span class="cov0" title="0">{
                 return caddy.ExitCodeFailedStartup, err
@@ -2923,6 +3673,10 @@ func pythonServer(fs caddycmd.Flags) (int, error) <span class="cov0" title="0">{
                 return caddy.ExitCodeFailedStartup, err
         }</span>
         <span class="cov0" title="0">envVars, err := parseCLIEnvVars(envVarFlags)
+        if err != nil </span><span class="cov0" title="0">{
+                return caddy.ExitCodeFailedStartup, err
+        }</span>
+        <span class="cov0" title="0">cachePeers, err := fs.GetStringSlice("cache-peer")
         if err != nil </span><span class="cov0" title="0">{
                 return caddy.ExitCodeFailedStartup, err
         }</span>
@@ -2985,8 +3739,13 @@ func pythonServer(fs caddycmd.Flags) (int, error) <span class="cov0" title="0">{
         }</span> else<span class="cov0" title="0"> if iso != nil </span><span class="cov0" title="0">{
                 pythonHandler.Isolation = iso
         }</span>
+        <span class="cov0" title="0">cacheCfg, err := buildCacheConfigFromCLI(cacheMode, cacheListen, cacheAdvertise, cacheNamespace, cacheSecret, cachePeers)
+        if err != nil </span><span class="cov0" title="0">{
+                return caddy.ExitCodeFailedStartup, err
+        }</span>
+        <span class="cov0" title="0">pythonHandler.Cache = cacheCfg
 
-        <span class="cov0" title="0">if err := pythonHandler.Validate(); err != nil </span><span class="cov0" title="0">{
+        if err := pythonHandler.Validate(); err != nil </span><span class="cov0" title="0">{
                 return caddy.ExitCodeFailedStartup, err
         }</span>
 
@@ -3106,7 +3865,7 @@ func pythonServer(fs caddycmd.Flags) (int, error) <span class="cov0" title="0">{
 }
 </pre>
 		
-		<pre class="file" id="file3" style="display: none">package caddysnake
+		<pre class="file" id="file4" style="display: none">package caddysnake
 
 import (
         "context"
@@ -3156,7 +3915,7 @@ type DynamicAppLimits struct {
         FailureTTL     time.Duration
 }
 
-func defaultDynamicAppLimits() DynamicAppLimits <span class="cov5" title="60">{
+func defaultDynamicAppLimits() DynamicAppLimits <span class="cov5" title="61">{
         return DynamicAppLimits{
                 MaxApps:        defaultMaxDynamicApps,
                 MaxConcurrency: defaultDynamicMaxConcurrency,
@@ -3178,7 +3937,7 @@ func normalizeDynamicAppLimits(l DynamicAppLimits) DynamicAppLimits <span class=
         <span class="cov4" title="23">return d</span>
 }
 
-func parseDynamicAppLimits(maxApps string) (DynamicAppLimits, error) <span class="cov3" title="19">{
+func parseDynamicAppLimits(maxApps string) (DynamicAppLimits, error) <span class="cov3" title="20">{
         lim := defaultDynamicAppLimits()
         if maxApps != "" </span><span class="cov2" title="4">{
                 n, err := strconv.Atoi(maxApps)
@@ -3187,7 +3946,7 @@ func parseDynamicAppLimits(maxApps string) (DynamicAppLimits, error) <span class
                 }</span>
                 <span class="cov1" title="1">lim.MaxApps = n</span>
         }
-        <span class="cov3" title="16">return lim, nil</span>
+        <span class="cov3" title="17">return lim, nil</span>
 }
 
 func effectiveMaxDynamicApps(limits DynamicAppLimits) int <span class="cov4" title="23">{
@@ -3216,7 +3975,7 @@ func parseDynamicAppIdleTTL() time.Duration <span class="cov4" title="23">{
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
 func hasDotDotSegment(path string) bool <span class="cov5" title="153">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8579">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8583">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="586">{
                 if seg == ".." </span><span class="cov2" title="5">{
@@ -3653,11 +4412,11 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
 // requests are never evicted here. Caller holds d.mu.
 func (d *DynamicApp) makeRoomLocked(excludeKey string, now time.Time) []AppServer <span class="cov4" title="32">{
         var evicted []AppServer
-        for key, used := range d.lastUsed </span><span class="cov4" title="49">{
+        for key, used := range d.lastUsed </span><span class="cov4" title="52">{
                 if key == excludeKey || d.inUse[key] &gt; 0 </span><span class="cov1" title="1">{
                         continue</span>
                 }
-                <span class="cov4" title="48">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
+                <span class="cov4" title="51">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
                         if app := d.removeAppLocked(key); app != nil </span><span class="cov1" title="1">{
                                 evicted = append(evicted, app)
                         }</span>
@@ -3720,14 +4479,14 @@ func (d *DynamicApp) releaseApp(key string) <span class="cov4" title="53">{
         d.mu.Lock()
         defer d.mu.Unlock()
         n := d.inUse[key]
-        if n &lt;= 1 </span><span class="cov4" title="27">{
+        if n &lt;= 1 </span><span class="cov4" title="21">{
                 delete(d.inUse, key)
-                if _, ok := d.apps[key]; ok </span><span class="cov4" title="27">{
+                if _, ok := d.apps[key]; ok </span><span class="cov4" title="21">{
                         d.lastUsed[key] = d.now()
                 }</span>
-                <span class="cov4" title="27">return</span>
+                <span class="cov4" title="21">return</span>
         }
-        <span class="cov4" title="26">d.inUse[key] = n - 1</span>
+        <span class="cov4" title="32">d.inUse[key] = n - 1</span>
 }
 
 func (d *DynamicApp) untrackKeyLocked(absDir, key string) <span class="cov1" title="1">{
@@ -3991,7 +4750,7 @@ func (d *DynamicApp) Cleanup() error <span class="cov3" title="10">{
 }
 </pre>
 		
-		<pre class="file" id="file4" style="display: none">package caddysnake
+		<pre class="file" id="file5" style="display: none">package caddysnake
 
 import (
         "bufio"
@@ -4039,13 +4798,13 @@ func validateEnvVarName(name string) error <span class="cov4" title="24">{
         <span class="cov3" title="13">return nil</span>
 }
 
-func validateEnvVars(envVars map[string]string) error <span class="cov4" title="21">{
+func validateEnvVars(envVars map[string]string) error <span class="cov4" title="24">{
         for name := range envVars </span><span class="cov1" title="1">{
                 if err := validateEnvVarName(name); err != nil </span><span class="cov1" title="1">{
                         return fmt.Errorf("invalid env_var name %q: %w", name, err)
                 }</span>
         }
-        <span class="cov4" title="20">return nil</span>
+        <span class="cov4" title="23">return nil</span>
 }
 
 func envMapContainsPlaceholder(envVars map[string]string) bool <span class="cov3" title="9">{
@@ -4229,22 +4988,22 @@ func loadEnvFiles(workingDir string, paths []string) (map[string]string, error) 
 
 func parseEnvSlice(base []string) map[string]string <span class="cov4" title="26">{
         m := make(map[string]string, len(base))
-        for _, entry := range base </span><span class="cov9" title="2465">{
+        for _, entry := range base </span><span class="cov9" title="2234">{
                 key, value, ok := strings.Cut(entry, "=")
                 if !ok </span><span class="cov0" title="0">{
                         continue</span>
                 }
-                <span class="cov9" title="2465">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
+                <span class="cov9" title="2234">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
                         key = key[:idx]
                 }</span>
-                <span class="cov9" title="2465">m[key] = value</span>
+                <span class="cov9" title="2234">m[key] = value</span>
         }
         <span class="cov4" title="26">return m</span>
 }
 
 func envMapToSlice(m map[string]string) []string <span class="cov4" title="23">{
         out := make([]string, 0, len(m))
-        for k, v := range m </span><span class="cov10" title="2545">{
+        for k, v := range m </span><span class="cov10" title="2314">{
                 out = append(out, k+"="+v)
         }</span>
         <span class="cov4" title="23">return out</span>
@@ -4292,7 +5051,7 @@ func workerInternalEnv(iface, cacheAddr, cacheToken, workerID, workerToken strin
 }
 </pre>
 		
-		<pre class="file" id="file5" style="display: none">package caddysnake
+		<pre class="file" id="file6" style="display: none">package caddysnake
 
 import (
         "context"
@@ -4375,8 +5134,8 @@ func (ic *IsolationConfig) validate() error <span class="cov5" title="7">{
         }
 }
 
-func (m *CaddySnake) validateIsolation() error <span class="cov8" title="20">{
-        if m.Isolation == nil </span><span class="cov8" title="16">{
+func (m *CaddySnake) validateIsolation() error <span class="cov9" title="23">{
+        if m.Isolation == nil </span><span class="cov8" title="19">{
                 return nil
         }</span>
         <span class="cov4" title="4">return m.Isolation.validate()</span>
@@ -4586,7 +5345,7 @@ func buildIsolationFromCLI(backend, image, network, dockerHost, memory, cpus str
 }
 </pre>
 		
-		<pre class="file" id="file6" style="display: none">package caddysnake
+		<pre class="file" id="file7" style="display: none">package caddysnake
 
 import (
         "context"
@@ -4625,8 +5384,6 @@ type dockerWorkerHandle struct {
         dialNet     string
         dialAddr    string
         exited      chan error
-        logCancel   context.CancelFunc
-        logDone     &lt;-chan struct{}
 }
 
 func (b dockerBackend) Start(ctx context.Context, spec WorkerSpec) (WorkerHandle, error) <span class="cov0" title="0">{
@@ -4777,13 +5534,6 @@ func (b dockerBackend) Start(ctx context.Context, spec WorkerSpec) (WorkerHandle
                 return nil, err
         }</span>
 
-        <span class="cov0" title="0">logCancel, logDone, err := b.followContainerLogs(containerID)
-        if err != nil </span><span class="cov0" title="0">{
-                _ = b.removeContainer(ctx, containerID)
-                os.RemoveAll(portDir)
-                return nil, err
-        }</span>
-
         <span class="cov0" title="0">return &amp;dockerWorkerHandle{
                 containerID: containerID,
                 portFile:    portFileHost,
@@ -4791,8 +5541,6 @@ func (b dockerBackend) Start(ctx context.Context, spec WorkerSpec) (WorkerHandle
                 dialNet:     "tcp",
                 dialAddr:    net.JoinHostPort(containerIP, strconv.Itoa(port)),
                 exited:      exited,
-                logCancel:   logCancel,
-                logDone:     logDone,
         }, nil</span>
 }
 
@@ -4808,43 +5556,11 @@ func (b dockerBackend) Stop(handle WorkerHandle, grace time.Duration) error <spa
         <span class="cov1" title="1">ctx, cancel := context.WithTimeout(context.Background(), grace+10*time.Second)
         defer cancel()
         _ = b.stopContainer(ctx, h.containerID, grace)
-        if h.logDone != nil </span><span class="cov0" title="0">{
-                select </span>{
-                case &lt;-h.logDone:<span class="cov0" title="0"></span>
-                case &lt;-time.After(2 * time.Second):<span class="cov0" title="0"></span>
-                }
-        }
-        <span class="cov1" title="1">if h.logCancel != nil </span><span class="cov0" title="0">{
-                h.logCancel()
-        }</span>
-        <span class="cov1" title="1">_ = b.removeContainer(ctx, h.containerID)
+        _ = b.removeContainer(ctx, h.containerID)
         if h.portDir != "" </span><span class="cov1" title="1">{
                 _ = os.RemoveAll(h.portDir)
         }</span>
         <span class="cov1" title="1">return nil</span>
-}
-
-// followContainerLogs relays a detached worker's stdout/stderr to the Caddy
-// process streams. Without this, runtime tracebacks are only visible through a
-// separate `docker logs` command and isolation behaves differently from local
-// process workers.
-func (b dockerBackend) followContainerLogs(containerID string) (context.CancelFunc, &lt;-chan struct{}, error) <span class="cov0" title="0">{
-        ctx, cancel := context.WithCancel(context.Background())
-        cmd := exec.CommandContext(ctx, "docker", "logs", "--follow", containerID)
-        cmd.Env = append(os.Environ(), b.dockerEnv()...)
-        cmd.Stdout = os.Stdout
-        cmd.Stderr = os.Stderr
-        if err := cmd.Start(); err != nil </span><span class="cov0" title="0">{
-                cancel()
-                return nil, nil, fmt.Errorf("follow docker worker logs: %w", err)
-        }</span>
-
-        <span class="cov0" title="0">done := make(chan struct{})
-        go func() </span><span class="cov0" title="0">{
-                _ = cmd.Wait()
-                close(done)
-        }</span>()
-        <span class="cov0" title="0">return cancel, done, nil</span>
 }
 
 func dockerWorkerContainerName(workerID string) string <span class="cov1" title="1">{
@@ -4963,7 +5679,7 @@ func ListDockerWorkerContainers(ctx context.Context, dockerHost string) ([]strin
 }
 </pre>
 		
-		<pre class="file" id="file7" style="display: none">package caddysnake
+		<pre class="file" id="file8" style="display: none">package caddysnake
 
 import (
         "context"
@@ -5163,7 +5879,7 @@ func cleanupProcessHandlePaths(h *processWorkerHandle) error <span class="cov9" 
 }
 </pre>
 		
-		<pre class="file" id="file8" style="display: none">//go:build linux
+		<pre class="file" id="file9" style="display: none">//go:build linux
 
 package caddysnake
 
@@ -5179,7 +5895,7 @@ func setSysProcAttr(cmd *exec.Cmd) <span class="cov10" title="20">{
 }</span>
 </pre>
 		
-		<pre class="file" id="file9" style="display: none">package caddysnake
+		<pre class="file" id="file10" style="display: none">package caddysnake
 
 import (
         "context"
