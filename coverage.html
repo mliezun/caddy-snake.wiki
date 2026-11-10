@@ -753,10 +753,10 @@ func newClusterCache(store *cacheStore, cfg *CacheConfig) (*clusterCache, error)
         }, nil</span>
 }
 
-func (c *clusterCache) owner(key []byte) string <span class="cov7" title="33">{
+func (c *clusterCache) owner(key []byte) string <span class="cov7" title="37">{
         var owner string
         var best uint64
-        for _, peer := range c.peers </span><span class="cov9" title="86">{
+        for _, peer := range c.peers </span><span class="cov9" title="96">{
                 h := sha256.New()
                 _, _ = h.Write([]byte(c.namespace))
                 _, _ = h.Write([]byte{0})
@@ -764,11 +764,11 @@ func (c *clusterCache) owner(key []byte) string <span class="cov7" title="33">{
                 _, _ = h.Write([]byte{0})
                 _, _ = h.Write([]byte(peer))
                 score := binary.BigEndian.Uint64(h.Sum(nil)[:8])
-                if owner == "" || score &gt; best || (score == best &amp;&amp; peer &lt; owner) </span><span class="cov8" title="59">{
+                if owner == "" || score &gt; best || (score == best &amp;&amp; peer &lt; owner) </span><span class="cov9" title="70">{
                         owner, best = peer, score
                 }</span>
         }
-        <span class="cov7" title="33">return owner</span>
+        <span class="cov7" title="37">return owner</span>
 }
 
 func (c *clusterCache) Get(key []byte) ([]byte, bool, error) <span class="cov4" title="5">{
@@ -3214,10 +3214,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov8" title="56">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov6" title="20">{
+        if b == nil </span><span class="cov6" title="22">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov7" title="36">return *b.(*[]byte)</span>
+        <span class="cov7" title="34">return *b.(*[]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov8" title="56">{
@@ -3978,7 +3978,7 @@ func parseDynamicAppIdleTTL() time.Duration <span class="cov4" title="23">{
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
 func hasDotDotSegment(path string) bool <span class="cov6" title="153">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8536">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8528">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="586">{
                 if seg == ".." </span><span class="cov2" title="5">{
@@ -4415,11 +4415,11 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
 // requests are never evicted here. Caller holds d.mu.
 func (d *DynamicApp) makeRoomLocked(excludeKey string, now time.Time) []AppServer <span class="cov4" title="32">{
         var evicted []AppServer
-        for key, used := range d.lastUsed </span><span class="cov4" title="49">{
+        for key, used := range d.lastUsed </span><span class="cov4" title="45">{
                 if key == excludeKey || d.inUse[key] &gt; 0 </span><span class="cov1" title="1">{
                         continue</span>
                 }
-                <span class="cov4" title="48">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
+                <span class="cov4" title="44">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
                         if app := d.removeAppLocked(key); app != nil </span><span class="cov1" title="1">{
                                 evicted = append(evicted, app)
                         }</span>
@@ -4482,14 +4482,14 @@ func (d *DynamicApp) releaseApp(key string) <span class="cov4" title="53">{
         d.mu.Lock()
         defer d.mu.Unlock()
         n := d.inUse[key]
-        if n &lt;= 1 </span><span class="cov4" title="50">{
+        if n &lt;= 1 </span><span class="cov4" title="24">{
                 delete(d.inUse, key)
-                if _, ok := d.apps[key]; ok </span><span class="cov4" title="50">{
+                if _, ok := d.apps[key]; ok </span><span class="cov4" title="24">{
                         d.lastUsed[key] = d.now()
                 }</span>
-                <span class="cov4" title="50">return</span>
+                <span class="cov4" title="24">return</span>
         }
-        <span class="cov2" title="3">d.inUse[key] = n - 1</span>
+        <span class="cov4" title="29">d.inUse[key] = n - 1</span>
 }
 
 func (d *DynamicApp) untrackKeyLocked(absDir, key string) <span class="cov1" title="1">{
