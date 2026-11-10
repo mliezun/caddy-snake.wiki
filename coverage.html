@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (83.5%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (82.5%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cache_cluster.go (66.5%)</option>
 				
@@ -63,7 +63,7 @@
 				
 				<option value="file3">github.com/mliezun/caddy-snake/caddysnake.go (70.3%)</option>
 				
-				<option value="file4">github.com/mliezun/caddy-snake/dynamic.go (75.1%)</option>
+				<option value="file4">github.com/mliezun/caddy-snake/dynamic.go (75.8%)</option>
 				
 				<option value="file5">github.com/mliezun/caddy-snake/env_file.go (77.9%)</option>
 				
@@ -282,8 +282,8 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="10">{
 
         for </span><span class="cov10" title="16">{
                 select </span>{
-                case event, ok := &lt;-a.watcher.Events:<span class="cov7" title="7">
-                        if !ok </span><span class="cov1" title="1">{
+                case event, ok := &lt;-a.watcher.Events:<span class="cov6" title="6">
+                        if !ok </span><span class="cov0" title="0">{
                                 return
                         }</span>
                         <span class="cov6" title="6">if !isPythonFileEvent(event) </span><span class="cov0" title="0">{
@@ -305,11 +305,11 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="10">{
                                 return
                         }</span>
                         <span class="cov0" title="0">a.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-a.stopCh:<span class="cov8" title="9">
+                case &lt;-a.stopCh:<span class="cov8" title="10">
                         if debounceTimer != nil </span><span class="cov4" title="3">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov8" title="9">return</span>
+                        <span class="cov8" title="10">return</span>
                 }
         }
 }
@@ -495,12 +495,12 @@ func (c *CacheConfig) validate() error <span class="cov8" title="48">{
                         )
                 }</span>
                 <span class="cov6" title="18">uniquePeers := map[string]struct{}{advertise: {}}
-                for i, peer := range c.Peers </span><span class="cov7" title="38">{
+                for i, peer := range c.Peers </span><span class="cov8" title="38">{
                         canonical, err := canonicalClusterPeer(peer)
                         if err != nil </span><span class="cov0" title="0">{
                                 return fmt.Errorf("cache cluster peer %d: %w", i, err)
                         }</span>
-                        <span class="cov7" title="38">if canonical == "" </span><span class="cov1" title="1">{
+                        <span class="cov8" title="38">if canonical == "" </span><span class="cov1" title="1">{
                                 return fmt.Errorf("cache cluster peer %d: address is required", i)
                         }</span>
                         <span class="cov7" title="37">uniquePeers[canonical] = struct{}{}</span>
@@ -529,7 +529,7 @@ func validateClusterListenAddress(address string) (string, error) <span class="c
         <span class="cov7" title="34">return net.JoinHostPort(host, port), nil</span>
 }
 
-func canonicalClusterPeer(address string) (string, error) <span class="cov9" title="106">{
+func canonicalClusterPeer(address string) (string, error) <span class="cov10" title="106">{
         address = strings.TrimSpace(address)
         if address == "" </span><span class="cov1" title="1">{
                 return "", nil
@@ -555,17 +555,17 @@ func canonicalClusterPeer(address string) (string, error) <span class="cov9" tit
         <span class="cov9" title="105">return net.JoinHostPort(host, port), nil</span>
 }
 
-func normalizeClusterConfig(src *CacheConfig) (*CacheConfig, error) <span class="cov5" title="15">{
+func normalizeClusterConfig(src *CacheConfig) (*CacheConfig, error) <span class="cov6" title="15">{
         if src == nil </span><span class="cov0" title="0">{
                 return nil, nil
         }</span>
-        <span class="cov5" title="15">if err := src.validate(); err != nil </span><span class="cov0" title="0">{
+        <span class="cov6" title="15">if err := src.validate(); err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov5" title="15">if src.effectiveMode() == cacheModeLocal </span><span class="cov0" title="0">{
+        <span class="cov6" title="15">if src.effectiveMode() == cacheModeLocal </span><span class="cov0" title="0">{
                 return nil, nil
         }</span>
-        <span class="cov5" title="15">self, _ := canonicalClusterPeer(src.Advertise)
+        <span class="cov6" title="15">self, _ := canonicalClusterPeer(src.Advertise)
         seen := map[string]struct{}{self: {}}
         peers := []string{self}
         for _, raw := range src.Peers </span><span class="cov7" title="34">{
@@ -576,7 +576,7 @@ func normalizeClusterConfig(src *CacheConfig) (*CacheConfig, error) <span class=
                 <span class="cov6" title="21">seen[peer] = struct{}{}
                 peers = append(peers, peer)</span>
         }
-        <span class="cov5" title="15">sortStrings(peers)
+        <span class="cov6" title="15">sortStrings(peers)
         listen, _ := validateClusterListenAddress(src.Listen)
         return &amp;CacheConfig{
                 Mode:      cacheModeCluster,
@@ -609,7 +609,7 @@ func parseCacheCaddyfile(d *caddyfile.Dispenser, dst **CacheConfig) error <span 
                 return d.Errf("expected cache mode or a cache block")</span>
         }
 
-        <span class="cov1" title="1">for nesting := d.Nesting(); d.NextBlock(nesting); </span><span class="cov3" title="5">{
+        <span class="cov1" title="1">for nesting := d.Nesting(); d.NextBlock(nesting); </span><span class="cov4" title="5">{
                 switch d.Val() </span>{
                 case "mode":<span class="cov0" title="0">
                         if !d.Args(&amp;cfg.Mode) </span><span class="cov0" title="0">{
@@ -733,15 +733,15 @@ type clusterCache struct {
         timeout   time.Duration
 }
 
-func newClusterCache(store *cacheStore, cfg *CacheConfig) (*clusterCache, error) <span class="cov5" title="15">{
+func newClusterCache(store *cacheStore, cfg *CacheConfig) (*clusterCache, error) <span class="cov6" title="15">{
         normalized, err := normalizeClusterConfig(cfg)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
-        <span class="cov5" title="15">if normalized == nil </span><span class="cov0" title="0">{
+        <span class="cov6" title="15">if normalized == nil </span><span class="cov0" title="0">{
                 return nil, nil
         }</span>
-        <span class="cov5" title="15">ringHash := sha256.Sum256([]byte(strings.Join(normalized.Peers, "\x00")))
+        <span class="cov6" title="15">ringHash := sha256.Sum256([]byte(strings.Join(normalized.Peers, "\x00")))
         return &amp;clusterCache{
                 store:     store,
                 self:      normalized.Advertise,
@@ -753,10 +753,10 @@ func newClusterCache(store *cacheStore, cfg *CacheConfig) (*clusterCache, error)
         }, nil</span>
 }
 
-func (c *clusterCache) owner(key []byte) string <span class="cov8" title="51">{
+func (c *clusterCache) owner(key []byte) string <span class="cov7" title="31">{
         var owner string
         var best uint64
-        for _, peer := range c.peers </span><span class="cov10" title="131">{
+        for _, peer := range c.peers </span><span class="cov9" title="82">{
                 h := sha256.New()
                 _, _ = h.Write([]byte(c.namespace))
                 _, _ = h.Write([]byte{0})
@@ -764,14 +764,14 @@ func (c *clusterCache) owner(key []byte) string <span class="cov8" title="51">{
                 _, _ = h.Write([]byte{0})
                 _, _ = h.Write([]byte(peer))
                 score := binary.BigEndian.Uint64(h.Sum(nil)[:8])
-                if owner == "" || score &gt; best || (score == best &amp;&amp; peer &lt; owner) </span><span class="cov9" title="88">{
+                if owner == "" || score &gt; best || (score == best &amp;&amp; peer &lt; owner) </span><span class="cov8" title="56">{
                         owner, best = peer, score
                 }</span>
         }
-        <span class="cov8" title="51">return owner</span>
+        <span class="cov7" title="31">return owner</span>
 }
 
-func (c *clusterCache) Get(key []byte) ([]byte, bool, error) <span class="cov3" title="5">{
+func (c *clusterCache) Get(key []byte) ([]byte, bool, error) <span class="cov4" title="5">{
         owner := c.owner(key)
         if owner == c.self </span><span class="cov0" title="0">{
                 scalar, _, _, kind, ok := c.store.Get(key)
@@ -780,7 +780,7 @@ func (c *clusterCache) Get(key []byte) ([]byte, bool, error) <span class="cov3" 
                 }</span>
                 <span class="cov0" title="0">return scalar, ok, nil</span>
         }
-        <span class="cov3" title="5">return c.remoteGet(owner, key)</span>
+        <span class="cov4" title="5">return c.remoteGet(owner, key)</span>
 }
 
 func (c *clusterCache) Set(key, value []byte, ttlSec int64) error <span class="cov3" title="4">{
@@ -820,15 +820,15 @@ func (c *clusterCache) Delete(key []byte) (int, error) <span class="cov1" title=
         <span class="cov0" title="0">return 0, nil</span>
 }
 
-func (c *clusterCache) remoteGet(owner string, key []byte) ([]byte, bool, error) <span class="cov3" title="5">{
+func (c *clusterCache) remoteGet(owner string, key []byte) ([]byte, bool, error) <span class="cov4" title="5">{
         reply, err := c.roundTrip(owner, [][]byte{[]byte("CSGET"), key})
         if err != nil </span><span class="cov0" title="0">{
                 return nil, false, err
         }</span>
-        <span class="cov3" title="5">if reply.kind != '$' </span><span class="cov0" title="0">{
+        <span class="cov4" title="5">if reply.kind != '$' </span><span class="cov0" title="0">{
                 return nil, false, fmt.Errorf("cache cluster peer %s returned an invalid CSGET response", owner)
         }</span>
-        <span class="cov3" title="5">if reply.null </span><span class="cov2" title="2">{
+        <span class="cov4" title="5">if reply.null </span><span class="cov2" title="2">{
                 return nil, false, nil
         }</span>
         <span class="cov3" title="3">return reply.bulk, true, nil</span>
@@ -883,7 +883,7 @@ func readClusterReply(r *bufio.Reader) (clusterReply, error) <span class="cov6" 
         }</span>
         <span class="cov6" title="21">reply := clusterReply{kind: line[0]}
         switch line[0] </span>{
-        case '+':<span class="cov5" title="14">
+        case '+':<span class="cov6" title="14">
                 reply.text = string(line[1:])
                 return reply, nil</span>
         case '-':<span class="cov0" title="0">
@@ -975,7 +975,7 @@ func (s *cacheServer) handlePeerConn(conn net.Conn) <span class="cov5" title="13
                         }</span>
                         <span class="cov5" title="10">return</span>
                 }
-                <span class="cov6" title="23">cmd := strings.ToUpper(string(parts[0]))
+                <span class="cov7" title="23">cmd := strings.ToUpper(string(parts[0]))
                 if !authenticated </span><span class="cov5" title="13">{
                         if cmd != clusterPeerAuthCommand || len(parts) != 4 ||
                                 subtle.ConstantTimeCompare(parts[1], []byte(s.cluster.namespace)) != 1 ||
@@ -992,16 +992,16 @@ func (s *cacheServer) handlePeerConn(conn net.Conn) <span class="cov5" title="13
                 case "CSQUIT":<span class="cov0" title="0">
                         _ = respWriteSimpleString(w, "OK")
                         return</span>
-                case "CSGET":<span class="cov3" title="5">
+                case "CSGET":<span class="cov4" title="5">
                         if len(parts) != 2 </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "wrong number of arguments for CSGET")
                                 return
                         }</span>
-                        <span class="cov3" title="5">if s.cluster.owner(parts[1]) != s.cluster.self </span><span class="cov0" title="0">{
+                        <span class="cov4" title="5">if s.cluster.owner(parts[1]) != s.cluster.self </span><span class="cov0" title="0">{
                                 _ = respWriteError(w, "not owner")
                                 continue</span>
                         }
-                        <span class="cov3" title="5">scalar, _, _, kind, ok := s.store.Get(parts[1])
+                        <span class="cov4" title="5">scalar, _, _, kind, ok := s.store.Get(parts[1])
                         if !ok </span><span class="cov2" title="2">{
                                 _ = respWriteBulk(w, nil)
                                 continue</span>
@@ -1664,7 +1664,7 @@ func (ps *pubSub) channelLocked(name string) *pubSubChannel <span class="cov3" t
 }
 
 func (ps *pubSub) removeWaiter(ch *pubSubChannel, w *pubSubWaiter) <span class="cov3" title="4">{
-        for i, x := range ch.waiters </span><span class="cov3" title="5">{
+        for i, x := range ch.waiters </span><span class="cov3" title="4">{
                 if x == w </span><span class="cov3" title="4">{
                         ch.waiters = append(ch.waiters[:i], ch.waiters[i+1:]...)
                         return
@@ -3181,10 +3181,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov8" title="56">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov6" title="21">{
+        if b == nil </span><span class="cov6" title="15">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov7" title="35">return *b.(*[]byte)</span>
+        <span class="cov8" title="41">return *b.(*[]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov8" title="56">{
@@ -3942,8 +3942,8 @@ func parseDynamicAppIdleTTL() time.Duration <span class="cov4" title="23">{
 // normalize traversal sequences away (e.g. "/srv/apps/../../etc" becomes
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
-func hasDotDotSegment(path string) bool <span class="cov5" title="153">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8581">{
+func hasDotDotSegment(path string) bool <span class="cov6" title="153">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8528">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="586">{
                 if seg == ".." </span><span class="cov2" title="5">{
@@ -4165,7 +4165,7 @@ func NewDynamicApp(modulePattern, workingDir, venvPath string, envFilePatterns [
 
 // pruneExpiredFailuresLocked removes expired negative-cache entries.
 // Caller must hold d.mu for writing.
-func (d *DynamicApp) pruneExpiredFailuresLocked(now time.Time) <span class="cov5" title="84">{
+func (d *DynamicApp) pruneExpiredFailuresLocked(now time.Time) <span class="cov5" title="85">{
         for key, f := range d.failed </span><span class="cov0" title="0">{
                 if !now.Before(f.expiresAt) </span><span class="cov0" title="0">{
                         delete(d.failed, key)
@@ -4232,37 +4232,37 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
                 return nil, errors.New("dynamic app shutting down")
         }</span>
         <span class="cov5" title="132">app, ok := d.apps[key]
-        if ok </span><span class="cov4" title="50">{
+        if ok </span><span class="cov4" title="49">{
                 d.mu.RUnlock()
                 d.mu.Lock()
                 if d.closed </span><span class="cov0" title="0">{
                         d.mu.Unlock()
                         return nil, errors.New("dynamic app shutting down")
                 }</span>
-                <span class="cov4" title="50">if app2, still := d.apps[key]; still </span><span class="cov4" title="50">{
+                <span class="cov4" title="49">if app2, still := d.apps[key]; still </span><span class="cov4" title="49">{
                         d.lastUsed[key] = now
                         d.mu.Unlock()
                         return app2, nil
                 }</span>
                 <span class="cov0" title="0">d.mu.Unlock()</span>
                 // key disappeared between locks; fall through to create path
-        } else<span class="cov5" title="82"> {
+        } else<span class="cov5" title="83"> {
                 if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov1" title="1">{
                         err := f.err
                         d.mu.RUnlock()
                         return nil, err
                 }</span>
-                <span class="cov5" title="81">d.mu.RUnlock()</span>
+                <span class="cov5" title="82">d.mu.RUnlock()</span>
         }
 
-        <span class="cov5" title="81">d.mu.Lock()
+        <span class="cov5" title="82">d.mu.Lock()
         if d.closed </span><span class="cov0" title="0">{
                 d.mu.Unlock()
                 return nil, errors.New("dynamic app shutting down")
         }</span>
-        <span class="cov5" title="81">d.pruneExpiredFailuresLocked(time.Now())
+        <span class="cov5" title="82">d.pruneExpiredFailuresLocked(time.Now())
         app, ok = d.apps[key]
-        if ok </span><span class="cov0" title="0">{
+        if ok </span><span class="cov1" title="1">{
                 d.lastUsed[key] = now
                 d.mu.Unlock()
                 return app, nil
@@ -4380,11 +4380,11 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
 // requests are never evicted here. Caller holds d.mu.
 func (d *DynamicApp) makeRoomLocked(excludeKey string, now time.Time) []AppServer <span class="cov4" title="32">{
         var evicted []AppServer
-        for key, used := range d.lastUsed </span><span class="cov4" title="51">{
+        for key, used := range d.lastUsed </span><span class="cov4" title="48">{
                 if key == excludeKey || d.inUse[key] &gt; 0 </span><span class="cov1" title="1">{
                         continue</span>
                 }
-                <span class="cov4" title="50">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
+                <span class="cov4" title="47">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
                         if app := d.removeAppLocked(key); app != nil </span><span class="cov1" title="1">{
                                 evicted = append(evicted, app)
                         }</span>
@@ -4447,14 +4447,14 @@ func (d *DynamicApp) releaseApp(key string) <span class="cov4" title="53">{
         d.mu.Lock()
         defer d.mu.Unlock()
         n := d.inUse[key]
-        if n &lt;= 1 </span><span class="cov4" title="50">{
+        if n &lt;= 1 </span><span class="cov4" title="47">{
                 delete(d.inUse, key)
-                if _, ok := d.apps[key]; ok </span><span class="cov4" title="50">{
+                if _, ok := d.apps[key]; ok </span><span class="cov4" title="47">{
                         d.lastUsed[key] = d.now()
                 }</span>
-                <span class="cov4" title="50">return</span>
+                <span class="cov4" title="47">return</span>
         }
-        <span class="cov2" title="3">d.inUse[key] = n - 1</span>
+        <span class="cov2" title="6">d.inUse[key] = n - 1</span>
 }
 
 func (d *DynamicApp) untrackKeyLocked(absDir, key string) <span class="cov1" title="1">{
@@ -4956,22 +4956,22 @@ func loadEnvFiles(workingDir string, paths []string) (map[string]string, error) 
 
 func parseEnvSlice(base []string) map[string]string <span class="cov4" title="26">{
         m := make(map[string]string, len(base))
-        for _, entry := range base </span><span class="cov9" title="2234">{
+        for _, entry := range base </span><span class="cov9" title="2465">{
                 key, value, ok := strings.Cut(entry, "=")
                 if !ok </span><span class="cov0" title="0">{
                         continue</span>
                 }
-                <span class="cov9" title="2234">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
+                <span class="cov9" title="2465">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
                         key = key[:idx]
                 }</span>
-                <span class="cov9" title="2234">m[key] = value</span>
+                <span class="cov9" title="2465">m[key] = value</span>
         }
         <span class="cov4" title="26">return m</span>
 }
 
 func envMapToSlice(m map[string]string) []string <span class="cov4" title="23">{
         out := make([]string, 0, len(m))
-        for k, v := range m </span><span class="cov10" title="2314">{
+        for k, v := range m </span><span class="cov10" title="2545">{
                 out = append(out, k+"="+v)
         }</span>
         <span class="cov4" title="23">return out</span>
