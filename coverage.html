@@ -61,9 +61,9 @@
 				
 				<option value="file2">github.com/mliezun/caddy-snake/cache_server.go (71.6%)</option>
 				
-				<option value="file3">github.com/mliezun/caddy-snake/caddysnake.go (69.9%)</option>
+				<option value="file3">github.com/mliezun/caddy-snake/caddysnake.go (70.3%)</option>
 				
-				<option value="file4">github.com/mliezun/caddy-snake/dynamic.go (75.1%)</option>
+				<option value="file4">github.com/mliezun/caddy-snake/dynamic.go (74.8%)</option>
 				
 				<option value="file5">github.com/mliezun/caddy-snake/env_file.go (77.9%)</option>
 				
@@ -495,12 +495,12 @@ func (c *CacheConfig) validate() error <span class="cov8" title="48">{
                         )
                 }</span>
                 <span class="cov6" title="18">uniquePeers := map[string]struct{}{advertise: {}}
-                for i, peer := range c.Peers </span><span class="cov8" title="38">{
+                for i, peer := range c.Peers </span><span class="cov7" title="38">{
                         canonical, err := canonicalClusterPeer(peer)
                         if err != nil </span><span class="cov0" title="0">{
                                 return fmt.Errorf("cache cluster peer %d: %w", i, err)
                         }</span>
-                        <span class="cov8" title="38">if canonical == "" </span><span class="cov1" title="1">{
+                        <span class="cov7" title="38">if canonical == "" </span><span class="cov1" title="1">{
                                 return fmt.Errorf("cache cluster peer %d: address is required", i)
                         }</span>
                         <span class="cov7" title="37">uniquePeers[canonical] = struct{}{}</span>
@@ -529,7 +529,7 @@ func validateClusterListenAddress(address string) (string, error) <span class="c
         <span class="cov7" title="34">return net.JoinHostPort(host, port), nil</span>
 }
 
-func canonicalClusterPeer(address string) (string, error) <span class="cov10" title="106">{
+func canonicalClusterPeer(address string) (string, error) <span class="cov9" title="106">{
         address = strings.TrimSpace(address)
         if address == "" </span><span class="cov1" title="1">{
                 return "", nil
@@ -753,10 +753,10 @@ func newClusterCache(store *cacheStore, cfg *CacheConfig) (*clusterCache, error)
         }, nil</span>
 }
 
-func (c *clusterCache) owner(key []byte) string <span class="cov7" title="33">{
+func (c *clusterCache) owner(key []byte) string <span class="cov8" title="41">{
         var owner string
         var best uint64
-        for _, peer := range c.peers </span><span class="cov9" title="88">{
+        for _, peer := range c.peers </span><span class="cov10" title="108">{
                 h := sha256.New()
                 _, _ = h.Write([]byte(c.namespace))
                 _, _ = h.Write([]byte{0})
@@ -764,11 +764,11 @@ func (c *clusterCache) owner(key []byte) string <span class="cov7" title="33">{
                 _, _ = h.Write([]byte{0})
                 _, _ = h.Write([]byte(peer))
                 score := binary.BigEndian.Uint64(h.Sum(nil)[:8])
-                if owner == "" || score &gt; best || (score == best &amp;&amp; peer &lt; owner) </span><span class="cov8" title="57">{
+                if owner == "" || score &gt; best || (score == best &amp;&amp; peer &lt; owner) </span><span class="cov9" title="70">{
                         owner, best = peer, score
                 }</span>
         }
-        <span class="cov7" title="33">return owner</span>
+        <span class="cov8" title="41">return owner</span>
 }
 
 func (c *clusterCache) Get(key []byte) ([]byte, bool, error) <span class="cov4" title="5">{
@@ -2491,23 +2491,20 @@ func parseCLIEnvVars(flags []string) (map[string]string, error) <span class="cov
         <span class="cov1" title="1">return out, nil</span>
 }
 
-// CaddySnake is an HTTP handler that serves Python WSGI, ASGI, or ESGI apps
+// CaddySnake is an HTTP handler that serves Python WSGI or ASGI apps
 // by spawning worker subprocesses and proxying requests to them.
 //
-// Exactly one of module_wsgi, module_asgi, or module_esgi must be set.
+// Exactly one of module_wsgi or module_asgi must be set.
 // Caddyfile: the `python` directive (see https://caddy-snake.readthedocs.io/).
 type CaddySnake struct {
         // WSGI app import path as "module:variable" (e.g. "main:app" or "mysite.wsgi:application").
-        // Mutually exclusive with module_asgi and module_esgi. Supports Caddy placeholders for dynamic loading.
+        // Mutually exclusive with module_asgi. Supports Caddy placeholders for dynamic loading.
         ModuleWsgi string `json:"module_wsgi,omitempty"`
         // ASGI app import path as "module:variable" (e.g. "main:app" for FastAPI/Starlette).
-        // Mutually exclusive with module_wsgi and module_esgi. Supports Caddy placeholders for dynamic loading.
+        // Mutually exclusive with module_wsgi. Supports Caddy placeholders for dynamic loading.
         ModuleAsgi string `json:"module_asgi,omitempty"`
-        // ESGI app import path as "module:variable" (synchronous application(scope, protocol) callable).
-        // Mutually exclusive with module_wsgi and module_asgi. Supports Caddy placeholders for dynamic loading.
-        ModuleEsgi string `json:"module_esgi,omitempty"`
         // Python worker runtime at the gateway boundary.
-        // WSGI: "sync" (default) or "gevent". ESGI: "gevent" only (default).
+        // WSGI: "sync" (default) or "gevent".
         // ASGI: "native" or "uvloop" (default when omitted: "uvloop").
         Runtime string `json:"runtime,omitempty"`
         // ASGI lifespan protocol: "on" or "off" (default). Only applies with module_asgi.
@@ -2691,33 +2688,26 @@ func limitRequestBody(w http.ResponseWriter, r *http.Request, max int64) error <
 }
 
 // effectivePythonRuntime returns the runtime string passed to the Python worker.
-// When Runtime is empty: sync for WSGI, gevent for ESGI, uvloop for ASGI.
-func effectivePythonRuntime(iface, runtime string) string <span class="cov8" title="42">{
+// When Runtime is empty: sync for WSGI, uvloop for ASGI.
+func effectivePythonRuntime(iface, runtime string) string <span class="cov8" title="41">{
         if iface == "asgi" &amp;&amp; runtime == "libuv" </span><span class="cov1" title="1">{
                 runtime = "uvloop" // legacy alias; configuration name is uvloop
         }</span>
-        <span class="cov8" title="42">if runtime != "" </span><span class="cov3" title="3">{
+        <span class="cov8" title="41">if runtime != "" </span><span class="cov3" title="3">{
                 return runtime
         }</span>
-        <span class="cov7" title="39">if iface == "asgi" </span><span class="cov6" title="18">{
+        <span class="cov7" title="38">if iface == "asgi" </span><span class="cov6" title="18">{
                 return "uvloop"
-        }</span>
-        <span class="cov6" title="21">if iface == "esgi" </span><span class="cov1" title="1">{
-                return "gevent"
         }</span>
         <span class="cov6" title="20">return "sync"</span>
 }
 
-func validatePythonRuntime(iface, runtime string) error <span class="cov7" title="30">{
+func validatePythonRuntime(iface, runtime string) error <span class="cov7" title="29">{
         eff := effectivePythonRuntime(iface, runtime)
         switch iface </span>{
-        case "wsgi":<span class="cov6" title="16">
+        case "wsgi":<span class="cov6" title="17">
                 if eff != "sync" &amp;&amp; eff != "gevent" </span><span class="cov0" title="0">{
                         return fmt.Errorf("wsgi runtime must be sync or gevent, got %q", eff)
-                }</span>
-        case "esgi":<span class="cov2" title="2">
-                if eff != "gevent" </span><span class="cov1" title="1">{
-                        return fmt.Errorf("esgi runtime must be gevent, got %q", eff)
                 }</span>
         case "asgi":<span class="cov5" title="12">
                 if eff != "native" &amp;&amp; eff != "uvloop" </span><span class="cov1" title="1">{
@@ -2741,10 +2731,6 @@ func (f *CaddySnake) UnmarshalCaddyfile(d *caddyfile.Dispenser) error <span clas
                                 case "module_asgi":<span class="cov7" title="26">
                                         if !d.Args(&amp;f.ModuleAsgi) </span><span class="cov1" title="1">{
                                                 return d.Errf("expected exactly one argument for module_asgi")
-                                        }</span>
-                                case "module_esgi":<span class="cov0" title="0">
-                                        if !d.Args(&amp;f.ModuleEsgi) </span><span class="cov0" title="0">{
-                                                return d.Errf("expected exactly one argument for module_esgi")
                                         }</span>
                                 case "module_wsgi":<span class="cov6" title="23">
                                         if !d.Args(&amp;f.ModuleWsgi) </span><span class="cov2" title="2">{
@@ -2877,7 +2863,6 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
         }</span>
 
         <span class="cov5" title="12">isDynamic := containsPlaceholder(f.ModuleWsgi) || containsPlaceholder(f.ModuleAsgi) ||
-                containsPlaceholder(f.ModuleEsgi) ||
                 containsPlaceholder(f.WorkingDir) || containsPlaceholder(f.VenvPath) ||
                 envFilesContainPlaceholder(f.EnvFiles) || envMapContainsPlaceholder(f.EnvVars)
 
@@ -2903,12 +2888,8 @@ func (f *CaddySnake) Provision(ctx caddy.Context) error <span class="cov5" title
         if iface == "asgi" </span><span class="cov4" title="5">{
                 lifespan = f.Lifespan
         }</span> else<span class="cov3" title="3"> if f.Lifespan != "" </span><span class="cov0" title="0">{
-                if iface == "wsgi" </span><span class="cov0" title="0">{
-                        f.logger.Warn("lifespan attribute is ignored in WSGI mode", zap.String("lifespan", f.Lifespan))
-                }</span> else<span class="cov0" title="0"> {
-                        f.logger.Warn("lifespan is for ASGI only; ignored in ESGI mode", zap.String("lifespan", f.Lifespan))
-                }</span>
-        }
+                f.logger.Warn("lifespan attribute is ignored in WSGI mode", zap.String("lifespan", f.Lifespan))
+        }</span>
         <span class="cov4" title="8">rt := effectivePythonRuntime(iface, f.Runtime)
         f.app, err = NewPythonWorkerGroup(iface, module, f.WorkingDir, f.VenvPath, lifespan, rt, workers, pythonBin, cacheAddr, cacheToken, envFiles, envVars, startTimeout, isolation, f.logger)
         if err != nil </span><span class="cov0" title="0">{
@@ -2954,15 +2935,13 @@ func (f *CaddySnake) pythonInterfaceAndModule() (iface, module string, err error
                 return "wsgi", f.ModuleWsgi, nil</span>
         case f.ModuleAsgi != "":<span class="cov4" title="7">
                 return "asgi", f.ModuleAsgi, nil</span>
-        case f.ModuleEsgi != "":<span class="cov0" title="0">
-                return "esgi", f.ModuleEsgi, nil</span>
         default:<span class="cov1" title="1">
-                return "", "", errors.New("a wsgi, asgi, or esgi app must be specified")</span>
+                return "", "", errors.New("a wsgi or asgi app must be specified")</span>
         }
 }
 
 // provisionDynamic sets up the module in dynamic mode where Caddy placeholders
-// in module_wsgi/module_asgi/module_esgi, working_dir, or venv are resolved per-request.
+// in module_wsgi/module_asgi, working_dir, or venv are resolved per-request.
 func (f *CaddySnake) provisionDynamic(workers int, cacheAddr, cacheToken string, startTimeout time.Duration) error <span class="cov3" title="3">{
         autoreload := f.Autoreload == "on"
         pythonPath := f.PythonPath
@@ -2977,18 +2956,14 @@ func (f *CaddySnake) provisionDynamic(workers int, cacheAddr, cacheToken string,
 
         <span class="cov3" title="3">iface, modulePattern, err := f.pythonInterfaceAndModule()
         if err != nil </span><span class="cov0" title="0">{
-                return errors.New("a wsgi, asgi, or esgi app must be specified for dynamic mode")
+                return errors.New("a wsgi or asgi app must be specified for dynamic mode")
         }</span>
         <span class="cov3" title="3">lifespan := ""
         if iface == "asgi" </span><span class="cov2" title="2">{
                 lifespan = f.Lifespan
         }</span> else<span class="cov1" title="1"> if f.Lifespan != "" </span><span class="cov1" title="1">{
-                if iface == "wsgi" </span><span class="cov1" title="1">{
-                        f.logger.Warn("lifespan attribute is ignored in WSGI mode", zap.String("lifespan", f.Lifespan))
-                }</span> else<span class="cov0" title="0"> {
-                        f.logger.Warn("lifespan is for ASGI only; ignored in dynamic ESGI mode", zap.String("lifespan", f.Lifespan))
-                }</span>
-        }
+                f.logger.Warn("lifespan attribute is ignored in WSGI mode", zap.String("lifespan", f.Lifespan))
+        }</span>
         <span class="cov3" title="3">rt := effectivePythonRuntime(iface, f.Runtime)
         factory := func(module, dir, venv string, envFiles []string, envVars map[string]string) (AppServer, error) </span><span class="cov1" title="1">{
                 pythonBin := resolvePythonInterpreter(pythonPath, venv)
@@ -3007,30 +2982,22 @@ func (f *CaddySnake) provisionDynamic(workers int, cacheAddr, cacheToken string,
 }
 
 // Validate implements caddy.Validator.
-func (m *CaddySnake) Validate() error <span class="cov7" title="32">{
+func (m *CaddySnake) Validate() error <span class="cov7" title="31">{
         n := 0
-        if m.ModuleWsgi != "" </span><span class="cov6" title="17">{
+        if m.ModuleWsgi != "" </span><span class="cov6" title="18">{
                 n++
         }</span>
-        <span class="cov7" title="32">if m.ModuleAsgi != "" </span><span class="cov5" title="13">{
+        <span class="cov7" title="31">if m.ModuleAsgi != "" </span><span class="cov5" title="13">{
                 n++
         }</span>
-        <span class="cov7" title="32">if m.ModuleEsgi != "" </span><span class="cov2" title="2">{
-                n++
+        <span class="cov7" title="31">if n != 1 </span><span class="cov2" title="2">{
+                return errors.New("exactly one of module_wsgi or module_asgi is required")
         }</span>
-        <span class="cov7" title="32">if n != 1 </span><span class="cov2" title="2">{
-                return errors.New("exactly one of module_wsgi, module_asgi, or module_esgi is required")
+        <span class="cov7" title="29">iface := "wsgi"
+        if m.ModuleAsgi != "" </span><span class="cov5" title="12">{
+                iface = "asgi"
         }</span>
-        <span class="cov7" title="30">var iface string
-        switch </span>{
-        case m.ModuleWsgi != "":<span class="cov6" title="16">
-                iface = "wsgi"</span>
-        case m.ModuleAsgi != "":<span class="cov5" title="12">
-                iface = "asgi"</span>
-        default:<span class="cov2" title="2">
-                iface = "esgi"</span>
-        }
-        <span class="cov7" title="30">if err := validatePythonRuntime(iface, m.Runtime); err != nil </span><span class="cov2" title="2">{
+        <span class="cov7" title="29">if err := validatePythonRuntime(iface, m.Runtime); err != nil </span><span class="cov1" title="1">{
                 return err
         }</span>
         <span class="cov7" title="28">if m.Workers != "" </span><span class="cov5" title="11">{
@@ -3214,10 +3181,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov8" title="56">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov6" title="23">{
+        if b == nil </span><span class="cov6" title="21">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov7" title="33">return *b.(*[]byte)</span>
+        <span class="cov7" title="35">return *b.(*[]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov8" title="56">{
@@ -3361,12 +3328,12 @@ func (w *PythonWorker) Start() error <span class="cov6" title="20">{
 
 // maybeWarnSlowStart logs once when the app is still loading past startTimeoutWarnAfter
 // and the configured timeout allows waiting longer than that.
-func maybeWarnSlowStart(logger *zap.Logger, warned *bool, start time.Time, timeout time.Duration, path, kind string) <span class="cov8" title="46">{
-        if *warned || logger == nil </span><span class="cov7" title="25">{
+func maybeWarnSlowStart(logger *zap.Logger, warned *bool, start time.Time, timeout time.Duration, path, kind string) <span class="cov8" title="50">{
+        if *warned || logger == nil </span><span class="cov7" title="28">{
                 return
         }</span>
-        <span class="cov6" title="21">hasDeadline := timeout &gt;= 0
-        if hasDeadline &amp;&amp; timeout &lt;= startTimeoutWarnAfter </span><span class="cov6" title="19">{
+        <span class="cov6" title="22">hasDeadline := timeout &gt;= 0
+        if hasDeadline &amp;&amp; timeout &lt;= startTimeoutWarnAfter </span><span class="cov6" title="20">{
                 return
         }</span>
         <span class="cov2" title="2">if time.Since(start) &lt; startTimeoutWarnAfter </span><span class="cov1" title="1">{
@@ -3379,17 +3346,17 @@ func maybeWarnSlowStart(logger *zap.Logger, warned *bool, start time.Time, timeo
         *warned = true</span>
 }
 
-func checkWorkerExited(exited &lt;-chan error, path, kind string) error <span class="cov9" title="73">{
+func checkWorkerExited(exited &lt;-chan error, path, kind string) error <span class="cov9" title="77">{
         if exited == nil </span><span class="cov6" title="19">{
                 return nil
         }</span>
-        <span class="cov8" title="54">select </span>{
+        <span class="cov8" title="58">select </span>{
         case err := &lt;-exited:<span class="cov1" title="1">
                 if err != nil </span><span class="cov1" title="1">{
                         return fmt.Errorf("%w (%s %s): %w", errWorkerExited, kind, path, err)
                 }</span>
                 <span class="cov0" title="0">return fmt.Errorf("%w (%s %s)", errWorkerExited, kind, path)</span>
-        default:<span class="cov8" title="53">
+        default:<span class="cov8" title="57">
                 return nil</span>
         }
 }
@@ -3436,19 +3403,19 @@ func waitForUnixSocket(path string, timeout time.Duration, exited &lt;-chan erro
         }</span>
         <span class="cov6" title="23">warned := false
         var dialer net.Dialer
-        for </span><span class="cov8" title="63">{
+        for </span><span class="cov8" title="67">{
                 if err := checkWorkerExited(exited, path, "unix socket"); err != nil </span><span class="cov1" title="1">{
                         return err
                 }</span>
-                <span class="cov8" title="62">conn, err := dialer.DialContext(context.Background(), "unix", path)
+                <span class="cov8" title="66">conn, err := dialer.DialContext(context.Background(), "unix", path)
                 if err == nil </span><span class="cov6" title="20">{
                         conn.Close()
                         return nil
                 }</span>
-                <span class="cov8" title="42">if hasDeadline &amp;&amp; !time.Now().Before(deadline) </span><span class="cov2" title="2">{
+                <span class="cov8" title="46">if hasDeadline &amp;&amp; !time.Now().Before(deadline) </span><span class="cov2" title="2">{
                         return fmt.Errorf("unix socket %s not ready within %v", path, timeout)
                 }</span>
-                <span class="cov7" title="40">maybeWarnSlowStart(logger, &amp;warned, start, timeout, path, "socket")
+                <span class="cov8" title="44">maybeWarnSlowStart(logger, &amp;warned, start, timeout, path, "socket")
                 time.Sleep(50 * time.Millisecond)</span>
         }
 }
@@ -3563,7 +3530,7 @@ func init() <span class="cov1" title="1">{
         httpcaddyfile.RegisterDirectiveOrder("python", httpcaddyfile.Before, "route")
         caddycmd.RegisterCommand(caddycmd.Command{
                 Name: "python-server",
-                Usage: "--server-type wsgi|asgi|esgi --app &lt;module&gt; " +
+                Usage: "--server-type wsgi|asgi --app &lt;module&gt; " +
                         "[--domain &lt;example.com&gt;] [--listen &lt;addr&gt;] [--workers &lt;count&gt;] " +
                         "[--python-path &lt;path&gt;] [--working-dir &lt;path&gt;] [--venv &lt;path&gt;] " +
                         "[--env-file &lt;path&gt;] [--env-var NAME=VALUE] " +
@@ -3579,7 +3546,7 @@ func init() <span class="cov1" title="1">{
                         "[--debug] [--access-logs] [--autoreload]",
                 Short: "Spins up a Python server",
                 Long: `
-A Python WSGI, ASGI, or ESGI server designed for apps and frameworks.
+A Python WSGI or ASGI server designed for apps and frameworks.
 
 Python-block options mirror the Caddyfile python directive (workers, venv,
 working_dir, env_file, env_var, start_timeout, runtime, lifespan, autoreload,
@@ -3595,7 +3562,7 @@ Providing a domain name with the '--domain' flag enables HTTPS and sets the list
 Ensure DNS A/AAAA records are correctly set up if using a public domain for secure connections.
 `,
                 CobraFunc: func(cmd *cobra.Command) </span><span class="cov1" title="1">{
-                        cmd.Flags().StringP("server-type", "t", "", "Required. The type of server to use: wsgi|asgi|esgi")
+                        cmd.Flags().StringP("server-type", "t", "", "Required. The type of server to use: wsgi|asgi")
                         cmd.Flags().StringP("app", "a", "", "Required. App module to be imported")
                         cmd.Flags().StringP("domain", "d", "", "Domain name at which to serve the files")
                         cmd.Flags().StringP("listen", "l", "", "The address to which to bind the listener")
@@ -3612,7 +3579,7 @@ Ensure DNS A/AAAA records are correctly set up if using a public domain for secu
                         cmd.Flags().Bool("access-logs", false, "Enable access logs")
                         cmd.Flags().Bool("autoreload", false, "Watch .py files and reload on changes")
                         cmd.Flags().String("lifespan", "off", "Enable ASGI lifespan support (ignored in WSGI mode)")
-                        cmd.Flags().String("runtime", "", "Worker runtime (wsgi: sync|gevent; esgi: gevent only; asgi: native|uvloop); defaults: sync for WSGI, gevent for ESGI, uvloop for ASGI")
+                        cmd.Flags().String("runtime", "", "Worker runtime (wsgi: sync|gevent; asgi: native|uvloop); defaults: sync for WSGI, uvloop for ASGI")
                         cmd.Flags().String("isolation", "", "Worker isolation backend: none or docker")
                         cmd.Flags().String("isolation-image", "", "Docker image for --isolation docker")
                         cmd.Flags().String("isolation-network", "", "Docker network mode/name for isolated workers")
@@ -3687,8 +3654,8 @@ func pythonServer(fs caddycmd.Flags) (int, error) <span class="cov0" title="0">{
         <span class="cov0" title="0">if serverType == "" </span><span class="cov0" title="0">{
                 return caddy.ExitCodeFailedStartup, errors.New("--server-type is required")
         }</span>
-        <span class="cov0" title="0">if serverType != "wsgi" &amp;&amp; serverType != "asgi" &amp;&amp; serverType != "esgi" </span><span class="cov0" title="0">{
-                return caddy.ExitCodeFailedStartup, fmt.Errorf("invalid --server-type %q (want wsgi, asgi, or esgi)", serverType)
+        <span class="cov0" title="0">if serverType != "wsgi" &amp;&amp; serverType != "asgi" </span><span class="cov0" title="0">{
+                return caddy.ExitCodeFailedStartup, fmt.Errorf("invalid --server-type %q (want wsgi or asgi)", serverType)
         }</span>
         <span class="cov0" title="0">if app == "" </span><span class="cov0" title="0">{
                 return caddy.ExitCodeFailedStartup, errors.New("--app is required")
@@ -3713,10 +3680,8 @@ func pythonServer(fs caddycmd.Flags) (int, error) <span class="cov0" title="0">{
         pythonHandler := CaddySnake{}
         if serverType == "wsgi" </span><span class="cov0" title="0">{
                 pythonHandler.ModuleWsgi = app
-        }</span> else<span class="cov0" title="0"> if serverType == "asgi" </span><span class="cov0" title="0">{
-                pythonHandler.ModuleAsgi = app
         }</span> else<span class="cov0" title="0"> {
-                pythonHandler.ModuleEsgi = app
+                pythonHandler.ModuleAsgi = app
         }</span>
         <span class="cov0" title="0">if venv != "" </span><span class="cov0" title="0">{
                 pythonHandler.VenvPath = venv
@@ -3977,8 +3942,8 @@ func parseDynamicAppIdleTTL() time.Duration <span class="cov4" title="23">{
 // normalize traversal sequences away (e.g. "/srv/apps/../../etc" becomes
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
-func hasDotDotSegment(path string) bool <span class="cov6" title="153">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8523">{
+func hasDotDotSegment(path string) bool <span class="cov5" title="153">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8590">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="586">{
                 if seg == ".." </span><span class="cov2" title="5">{
@@ -4028,7 +3993,7 @@ func validateResolvedValues(module, dir, venv string) error <span class="cov5" t
 }
 
 // containsPlaceholder checks if a string contains Caddy placeholders (e.g. {host.labels.0}).
-func containsPlaceholder(s string) bool <span class="cov5" title="69">{
+func containsPlaceholder(s string) bool <span class="cov5" title="57">{
         return strings.Contains(s, "{") &amp;&amp; strings.Contains(s, "}")
 }</span>
 
@@ -4200,7 +4165,7 @@ func NewDynamicApp(modulePattern, workingDir, venvPath string, envFilePatterns [
 
 // pruneExpiredFailuresLocked removes expired negative-cache entries.
 // Caller must hold d.mu for writing.
-func (d *DynamicApp) pruneExpiredFailuresLocked(now time.Time) <span class="cov5" title="84">{
+func (d *DynamicApp) pruneExpiredFailuresLocked(now time.Time) <span class="cov5" title="85">{
         for key, f := range d.failed </span><span class="cov0" title="0">{
                 if !now.Before(f.expiresAt) </span><span class="cov0" title="0">{
                         delete(d.failed, key)
@@ -4267,47 +4232,47 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
                 return nil, errors.New("dynamic app shutting down")
         }</span>
         <span class="cov5" title="132">app, ok := d.apps[key]
-        if ok </span><span class="cov4" title="50">{
+        if ok </span><span class="cov4" title="49">{
                 d.mu.RUnlock()
                 d.mu.Lock()
                 if d.closed </span><span class="cov0" title="0">{
                         d.mu.Unlock()
                         return nil, errors.New("dynamic app shutting down")
                 }</span>
-                <span class="cov4" title="50">if app2, still := d.apps[key]; still </span><span class="cov4" title="50">{
+                <span class="cov4" title="49">if app2, still := d.apps[key]; still </span><span class="cov4" title="49">{
                         d.lastUsed[key] = now
                         d.mu.Unlock()
                         return app2, nil
                 }</span>
                 <span class="cov0" title="0">d.mu.Unlock()</span>
                 // key disappeared between locks; fall through to create path
-        } else<span class="cov5" title="82"> {
+        } else<span class="cov5" title="83"> {
                 if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov1" title="1">{
                         err := f.err
                         d.mu.RUnlock()
                         return nil, err
                 }</span>
-                <span class="cov5" title="81">d.mu.RUnlock()</span>
+                <span class="cov5" title="82">d.mu.RUnlock()</span>
         }
 
-        <span class="cov5" title="81">d.mu.Lock()
+        <span class="cov5" title="82">d.mu.Lock()
         if d.closed </span><span class="cov0" title="0">{
                 d.mu.Unlock()
                 return nil, errors.New("dynamic app shutting down")
         }</span>
-        <span class="cov5" title="81">d.pruneExpiredFailuresLocked(time.Now())
+        <span class="cov5" title="82">d.pruneExpiredFailuresLocked(time.Now())
         app, ok = d.apps[key]
         if ok </span><span class="cov0" title="0">{
                 d.lastUsed[key] = now
                 d.mu.Unlock()
                 return app, nil
         }</span>
-        <span class="cov5" title="81">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
+        <span class="cov5" title="82">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
                 err := f.err
                 d.mu.Unlock()
                 return nil, err
         }</span>
-        <span class="cov5" title="81">if c, creating := d.inflight[key]; creating </span><span class="cov4" title="49">{
+        <span class="cov5" title="82">if c, creating := d.inflight[key]; creating </span><span class="cov4" title="50">{
                 d.mu.Unlock()
                 &lt;-c.done
                 return c.app, c.err
@@ -4415,11 +4380,11 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
 // requests are never evicted here. Caller holds d.mu.
 func (d *DynamicApp) makeRoomLocked(excludeKey string, now time.Time) []AppServer <span class="cov4" title="32">{
         var evicted []AppServer
-        for key, used := range d.lastUsed </span><span class="cov4" title="45">{
+        for key, used := range d.lastUsed </span><span class="cov4" title="50">{
                 if key == excludeKey || d.inUse[key] &gt; 0 </span><span class="cov1" title="1">{
                         continue</span>
                 }
-                <span class="cov4" title="44">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
+                <span class="cov4" title="49">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
                         if app := d.removeAppLocked(key); app != nil </span><span class="cov1" title="1">{
                                 evicted = append(evicted, app)
                         }</span>
@@ -4482,14 +4447,14 @@ func (d *DynamicApp) releaseApp(key string) <span class="cov4" title="53">{
         d.mu.Lock()
         defer d.mu.Unlock()
         n := d.inUse[key]
-        if n &lt;= 1 </span><span class="cov4" title="51">{
+        if n &lt;= 1 </span><span class="cov4" title="53">{
                 delete(d.inUse, key)
-                if _, ok := d.apps[key]; ok </span><span class="cov4" title="51">{
+                if _, ok := d.apps[key]; ok </span><span class="cov4" title="53">{
                         d.lastUsed[key] = d.now()
                 }</span>
-                <span class="cov4" title="51">return</span>
+                <span class="cov4" title="53">return</span>
         }
-        <span class="cov1" title="2">d.inUse[key] = n - 1</span>
+        <span class="cov0" title="0">d.inUse[key] = n - 1</span>
 }
 
 func (d *DynamicApp) untrackKeyLocked(absDir, key string) <span class="cov1" title="1">{
