@@ -55,7 +55,7 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (82.5%)</option>
+				<option value="file0">github.com/mliezun/caddy-snake/autoreload.go (84.5%)</option>
 				
 				<option value="file1">github.com/mliezun/caddy-snake/cache_cluster.go (66.5%)</option>
 				
@@ -63,7 +63,7 @@
 				
 				<option value="file3">github.com/mliezun/caddy-snake/caddysnake.go (70.3%)</option>
 				
-				<option value="file4">github.com/mliezun/caddy-snake/dynamic.go (74.8%)</option>
+				<option value="file4">github.com/mliezun/caddy-snake/dynamic.go (75.1%)</option>
 				
 				<option value="file5">github.com/mliezun/caddy-snake/env_file.go (77.9%)</option>
 				
@@ -300,16 +300,16 @@ func (a *AutoreloadableApp) watch() <span class="cov8" title="10">{
                         <span class="cov6" title="6">debounceTimer = time.AfterFunc(debounceDuration, func() </span><span class="cov4" title="3">{
                                 a.reload()
                         }</span>)
-                case err, ok := &lt;-a.watcher.Errors:<span class="cov0" title="0">
-                        if !ok </span><span class="cov0" title="0">{
+                case err, ok := &lt;-a.watcher.Errors:<span class="cov1" title="1">
+                        if !ok </span><span class="cov1" title="1">{
                                 return
                         }</span>
                         <span class="cov0" title="0">a.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-a.stopCh:<span class="cov8" title="10">
+                case &lt;-a.stopCh:<span class="cov8" title="9">
                         if debounceTimer != nil </span><span class="cov4" title="3">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov8" title="10">return</span>
+                        <span class="cov8" title="9">return</span>
                 }
         }
 }
@@ -495,12 +495,12 @@ func (c *CacheConfig) validate() error <span class="cov8" title="48">{
                         )
                 }</span>
                 <span class="cov6" title="18">uniquePeers := map[string]struct{}{advertise: {}}
-                for i, peer := range c.Peers </span><span class="cov7" title="38">{
+                for i, peer := range c.Peers </span><span class="cov8" title="38">{
                         canonical, err := canonicalClusterPeer(peer)
                         if err != nil </span><span class="cov0" title="0">{
                                 return fmt.Errorf("cache cluster peer %d: %w", i, err)
                         }</span>
-                        <span class="cov7" title="38">if canonical == "" </span><span class="cov1" title="1">{
+                        <span class="cov8" title="38">if canonical == "" </span><span class="cov1" title="1">{
                                 return fmt.Errorf("cache cluster peer %d: address is required", i)
                         }</span>
                         <span class="cov7" title="37">uniquePeers[canonical] = struct{}{}</span>
@@ -529,7 +529,7 @@ func validateClusterListenAddress(address string) (string, error) <span class="c
         <span class="cov7" title="34">return net.JoinHostPort(host, port), nil</span>
 }
 
-func canonicalClusterPeer(address string) (string, error) <span class="cov9" title="106">{
+func canonicalClusterPeer(address string) (string, error) <span class="cov10" title="106">{
         address = strings.TrimSpace(address)
         if address == "" </span><span class="cov1" title="1">{
                 return "", nil
@@ -753,10 +753,10 @@ func newClusterCache(store *cacheStore, cfg *CacheConfig) (*clusterCache, error)
         }, nil</span>
 }
 
-func (c *clusterCache) owner(key []byte) string <span class="cov8" title="41">{
+func (c *clusterCache) owner(key []byte) string <span class="cov8" title="39">{
         var owner string
         var best uint64
-        for _, peer := range c.peers </span><span class="cov10" title="108">{
+        for _, peer := range c.peers </span><span class="cov9" title="103">{
                 h := sha256.New()
                 _, _ = h.Write([]byte(c.namespace))
                 _, _ = h.Write([]byte{0})
@@ -764,11 +764,11 @@ func (c *clusterCache) owner(key []byte) string <span class="cov8" title="41">{
                 _, _ = h.Write([]byte{0})
                 _, _ = h.Write([]byte(peer))
                 score := binary.BigEndian.Uint64(h.Sum(nil)[:8])
-                if owner == "" || score &gt; best || (score == best &amp;&amp; peer &lt; owner) </span><span class="cov9" title="70">{
+                if owner == "" || score &gt; best || (score == best &amp;&amp; peer &lt; owner) </span><span class="cov8" title="58">{
                         owner, best = peer, score
                 }</span>
         }
-        <span class="cov8" title="41">return owner</span>
+        <span class="cov8" title="39">return owner</span>
 }
 
 func (c *clusterCache) Get(key []byte) ([]byte, bool, error) <span class="cov4" title="5">{
@@ -3181,10 +3181,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov8" title="56">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov6" title="21">{
+        if b == nil </span><span class="cov7" title="24">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov7" title="35">return *b.(*[]byte)</span>
+        <span class="cov7" title="32">return *b.(*[]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov8" title="56">{
@@ -3943,7 +3943,7 @@ func parseDynamicAppIdleTTL() time.Duration <span class="cov4" title="23">{
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
 func hasDotDotSegment(path string) bool <span class="cov5" title="153">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8590">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="8574">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="586">{
                 if seg == ".." </span><span class="cov2" title="5">{
@@ -4165,7 +4165,7 @@ func NewDynamicApp(modulePattern, workingDir, venvPath string, envFilePatterns [
 
 // pruneExpiredFailuresLocked removes expired negative-cache entries.
 // Caller must hold d.mu for writing.
-func (d *DynamicApp) pruneExpiredFailuresLocked(now time.Time) <span class="cov5" title="85">{
+func (d *DynamicApp) pruneExpiredFailuresLocked(now time.Time) <span class="cov5" title="84">{
         for key, f := range d.failed </span><span class="cov0" title="0">{
                 if !now.Before(f.expiresAt) </span><span class="cov0" title="0">{
                         delete(d.failed, key)
@@ -4232,47 +4232,47 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
                 return nil, errors.New("dynamic app shutting down")
         }</span>
         <span class="cov5" title="132">app, ok := d.apps[key]
-        if ok </span><span class="cov4" title="49">{
+        if ok </span><span class="cov4" title="50">{
                 d.mu.RUnlock()
                 d.mu.Lock()
                 if d.closed </span><span class="cov0" title="0">{
                         d.mu.Unlock()
                         return nil, errors.New("dynamic app shutting down")
                 }</span>
-                <span class="cov4" title="49">if app2, still := d.apps[key]; still </span><span class="cov4" title="49">{
+                <span class="cov4" title="50">if app2, still := d.apps[key]; still </span><span class="cov4" title="50">{
                         d.lastUsed[key] = now
                         d.mu.Unlock()
                         return app2, nil
                 }</span>
                 <span class="cov0" title="0">d.mu.Unlock()</span>
                 // key disappeared between locks; fall through to create path
-        } else<span class="cov5" title="83"> {
+        } else<span class="cov5" title="82"> {
                 if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov1" title="1">{
                         err := f.err
                         d.mu.RUnlock()
                         return nil, err
                 }</span>
-                <span class="cov5" title="82">d.mu.RUnlock()</span>
+                <span class="cov5" title="81">d.mu.RUnlock()</span>
         }
 
-        <span class="cov5" title="82">d.mu.Lock()
+        <span class="cov5" title="81">d.mu.Lock()
         if d.closed </span><span class="cov0" title="0">{
                 d.mu.Unlock()
                 return nil, errors.New("dynamic app shutting down")
         }</span>
-        <span class="cov5" title="82">d.pruneExpiredFailuresLocked(time.Now())
+        <span class="cov5" title="81">d.pruneExpiredFailuresLocked(time.Now())
         app, ok = d.apps[key]
         if ok </span><span class="cov0" title="0">{
                 d.lastUsed[key] = now
                 d.mu.Unlock()
                 return app, nil
         }</span>
-        <span class="cov5" title="82">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
+        <span class="cov5" title="81">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
                 err := f.err
                 d.mu.Unlock()
                 return nil, err
         }</span>
-        <span class="cov5" title="82">if c, creating := d.inflight[key]; creating </span><span class="cov4" title="50">{
+        <span class="cov5" title="81">if c, creating := d.inflight[key]; creating </span><span class="cov4" title="49">{
                 d.mu.Unlock()
                 &lt;-c.done
                 return c.app, c.err
@@ -4380,11 +4380,11 @@ func (d *DynamicApp) getOrCreateApp(key, module, dir, venv string, envFiles []st
 // requests are never evicted here. Caller holds d.mu.
 func (d *DynamicApp) makeRoomLocked(excludeKey string, now time.Time) []AppServer <span class="cov4" title="32">{
         var evicted []AppServer
-        for key, used := range d.lastUsed </span><span class="cov4" title="50">{
+        for key, used := range d.lastUsed </span><span class="cov4" title="53">{
                 if key == excludeKey || d.inUse[key] &gt; 0 </span><span class="cov1" title="1">{
                         continue</span>
                 }
-                <span class="cov4" title="49">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
+                <span class="cov4" title="52">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
                         if app := d.removeAppLocked(key); app != nil </span><span class="cov1" title="1">{
                                 evicted = append(evicted, app)
                         }</span>
@@ -4447,14 +4447,14 @@ func (d *DynamicApp) releaseApp(key string) <span class="cov4" title="53">{
         d.mu.Lock()
         defer d.mu.Unlock()
         n := d.inUse[key]
-        if n &lt;= 1 </span><span class="cov4" title="53">{
+        if n &lt;= 1 </span><span class="cov4" title="41">{
                 delete(d.inUse, key)
-                if _, ok := d.apps[key]; ok </span><span class="cov4" title="53">{
+                if _, ok := d.apps[key]; ok </span><span class="cov4" title="41">{
                         d.lastUsed[key] = d.now()
                 }</span>
-                <span class="cov4" title="53">return</span>
+                <span class="cov4" title="41">return</span>
         }
-        <span class="cov0" title="0">d.inUse[key] = n - 1</span>
+        <span class="cov3" title="12">d.inUse[key] = n - 1</span>
 }
 
 func (d *DynamicApp) untrackKeyLocked(absDir, key string) <span class="cov1" title="1">{
@@ -4956,22 +4956,22 @@ func loadEnvFiles(workingDir string, paths []string) (map[string]string, error) 
 
 func parseEnvSlice(base []string) map[string]string <span class="cov4" title="26">{
         m := make(map[string]string, len(base))
-        for _, entry := range base </span><span class="cov9" title="2465">{
+        for _, entry := range base </span><span class="cov9" title="2234">{
                 key, value, ok := strings.Cut(entry, "=")
                 if !ok </span><span class="cov0" title="0">{
                         continue</span>
                 }
-                <span class="cov9" title="2465">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
+                <span class="cov9" title="2234">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
                         key = key[:idx]
                 }</span>
-                <span class="cov9" title="2465">m[key] = value</span>
+                <span class="cov9" title="2234">m[key] = value</span>
         }
         <span class="cov4" title="26">return m</span>
 }
 
 func envMapToSlice(m map[string]string) []string <span class="cov4" title="23">{
         out := make([]string, 0, len(m))
-        for k, v := range m </span><span class="cov10" title="2545">{
+        for k, v := range m </span><span class="cov10" title="2314">{
                 out = append(out, k+"="+v)
         }</span>
         <span class="cov4" title="23">return out</span>
