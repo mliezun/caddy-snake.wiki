@@ -503,12 +503,12 @@ func (c *CacheConfig) validate() error <span class="cov8" title="55">{
                         )
                 }</span>
                 <span class="cov6" title="18">uniquePeers := map[string]struct{}{advertise: {}}
-                for i, peer := range c.Peers </span><span class="cov7" title="38">{
+                for i, peer := range c.Peers </span><span class="cov8" title="38">{
                         canonical, err := canonicalClusterPeer(peer)
                         if err != nil </span><span class="cov0" title="0">{
                                 return fmt.Errorf("cache cluster peer %d: %w", i, err)
                         }</span>
-                        <span class="cov7" title="38">if canonical == "" </span><span class="cov1" title="1">{
+                        <span class="cov8" title="38">if canonical == "" </span><span class="cov1" title="1">{
                                 return fmt.Errorf("cache cluster peer %d: address is required", i)
                         }</span>
                         <span class="cov7" title="37">uniquePeers[canonical] = struct{}{}</span>
@@ -537,7 +537,7 @@ func validateClusterListenAddress(address string) (string, error) <span class="c
         <span class="cov7" title="34">return net.JoinHostPort(host, port), nil</span>
 }
 
-func canonicalClusterPeer(address string) (string, error) <span class="cov9" title="106">{
+func canonicalClusterPeer(address string) (string, error) <span class="cov10" title="106">{
         address = strings.TrimSpace(address)
         if address == "" </span><span class="cov1" title="1">{
                 return "", nil
@@ -761,10 +761,10 @@ func newClusterCache(store *cacheStore, cfg *CacheConfig) (*clusterCache, error)
         }, nil</span>
 }
 
-func (c *clusterCache) owner(key []byte) string <span class="cov8" title="43">{
+func (c *clusterCache) owner(key []byte) string <span class="cov7" title="35">{
         var owner string
         var best uint64
-        for _, peer := range c.peers </span><span class="cov10" title="114">{
+        for _, peer := range c.peers </span><span class="cov9" title="94">{
                 h := sha256.New()
                 _, _ = h.Write([]byte(c.namespace))
                 _, _ = h.Write([]byte{0})
@@ -772,11 +772,11 @@ func (c *clusterCache) owner(key []byte) string <span class="cov8" title="43">{
                 _, _ = h.Write([]byte{0})
                 _, _ = h.Write([]byte(peer))
                 score := binary.BigEndian.Uint64(h.Sum(nil)[:8])
-                if owner == "" || score &gt; best || (score == best &amp;&amp; peer &lt; owner) </span><span class="cov9" title="83">{
+                if owner == "" || score &gt; best || (score == best &amp;&amp; peer &lt; owner) </span><span class="cov8" title="60">{
                         owner, best = peer, score
                 }</span>
         }
-        <span class="cov8" title="43">return owner</span>
+        <span class="cov7" title="35">return owner</span>
 }
 
 func (c *clusterCache) Get(key []byte) ([]byte, bool, error) <span class="cov4" title="5">{
@@ -983,7 +983,7 @@ func (s *cacheServer) handlePeerConn(conn net.Conn) <span class="cov5" title="13
                         }</span>
                         <span class="cov5" title="10">return</span>
                 }
-                <span class="cov6" title="23">cmd := strings.ToUpper(string(parts[0]))
+                <span class="cov7" title="23">cmd := strings.ToUpper(string(parts[0]))
                 if !authenticated </span><span class="cov5" title="13">{
                         if cmd != clusterPeerAuthCommand || len(parts) != 4 ||
                                 subtle.ConstantTimeCompare(parts[1], []byte(s.cluster.namespace)) != 1 ||
@@ -3273,10 +3273,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov8" title="57">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov6" title="20">{
+        if b == nil </span><span class="cov7" title="25">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov7" title="37">return *b.(*[]byte)</span>
+        <span class="cov7" title="32">return *b.(*[]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov8" title="57">{
@@ -4088,7 +4088,7 @@ func parseDynamicAppIdleTTL() time.Duration <span class="cov4" title="29">{
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
 func hasDotDotSegment(path string) bool <span class="cov6" title="161">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="9109">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="9101">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="618">{
                 if seg == ".." </span><span class="cov2" title="5">{
@@ -4558,7 +4558,7 @@ func (d *DynamicApp) makeRoomLocked(excludeKey string, now time.Time) []AppServe
                         if key == excludeKey || d.inUse[key] &gt; 0 </span><span class="cov1" title="1">{
                                 continue</span>
                         }
-                        <span class="cov1" title="2">if lruKey == "" || used.Before(lruTime) </span><span class="cov1" title="2">{
+                        <span class="cov1" title="2">if lruKey == "" || used.Before(lruTime) </span><span class="cov1" title="1">{
                                 lruKey = key
                                 lruTime = used
                         }</span>
@@ -4608,14 +4608,14 @@ func (d *DynamicApp) releaseApp(key string) <span class="cov5" title="61">{
         d.mu.Lock()
         defer d.mu.Unlock()
         n := d.inUse[key]
-        if n &lt;= 1 </span><span class="cov4" title="21">{
+        if n &lt;= 1 </span><span class="cov5" title="59">{
                 delete(d.inUse, key)
-                if _, ok := d.apps[key]; ok </span><span class="cov3" title="19">{
+                if _, ok := d.apps[key]; ok </span><span class="cov4" title="57">{
                         d.lastUsed[key] = d.now()
                 }</span>
-                <span class="cov4" title="21">return</span>
+                <span class="cov5" title="59">return</span>
         }
-        <span class="cov4" title="40">d.inUse[key] = n - 1</span>
+        <span class="cov1" title="2">d.inUse[key] = n - 1</span>
 }
 
 func (d *DynamicApp) untrackKeyLocked(absDir, key string) <span class="cov1" title="1">{
@@ -5142,22 +5142,22 @@ func loadEnvFiles(workingDir string, paths []string) (map[string]string, error) 
 
 func parseEnvSlice(base []string) map[string]string <span class="cov4" title="27">{
         m := make(map[string]string, len(base))
-        for _, entry := range base </span><span class="cov9" title="2582">{
+        for _, entry := range base </span><span class="cov9" title="2340">{
                 key, value, ok := strings.Cut(entry, "=")
                 if !ok </span><span class="cov0" title="0">{
                         continue</span>
                 }
-                <span class="cov9" title="2582">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
+                <span class="cov9" title="2340">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
                         key = key[:idx]
                 }</span>
-                <span class="cov9" title="2582">m[key] = value</span>
+                <span class="cov9" title="2340">m[key] = value</span>
         }
         <span class="cov4" title="27">return m</span>
 }
 
 func envMapToSlice(m map[string]string) []string <span class="cov4" title="24">{
         out := make([]string, 0, len(m))
-        for k, v := range m </span><span class="cov10" title="2664">{
+        for k, v := range m </span><span class="cov10" title="2422">{
                 out = append(out, k+"="+v)
         }</span>
         <span class="cov4" title="24">return out</span>
