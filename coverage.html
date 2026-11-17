@@ -63,7 +63,7 @@
 				
 				<option value="file3">github.com/mliezun/caddy-snake/caddysnake.go (70.6%)</option>
 				
-				<option value="file4">github.com/mliezun/caddy-snake/dynamic.go (78.6%)</option>
+				<option value="file4">github.com/mliezun/caddy-snake/dynamic.go (78.8%)</option>
 				
 				<option value="file5">github.com/mliezun/caddy-snake/env_file.go (77.9%)</option>
 				
@@ -763,10 +763,10 @@ func newClusterCache(store *cacheStore, cfg *CacheConfig) (*clusterCache, error)
         }, nil</span>
 }
 
-func (c *clusterCache) owner(key []byte) string <span class="cov7" title="36">{
+func (c *clusterCache) owner(key []byte) string <span class="cov8" title="39">{
         var owner string
         var best uint64
-        for _, peer := range c.peers </span><span class="cov9" title="94">{
+        for _, peer := range c.peers </span><span class="cov9" title="100">{
                 h := sha256.New()
                 _, _ = h.Write([]byte(c.namespace))
                 _, _ = h.Write([]byte{0})
@@ -774,11 +774,11 @@ func (c *clusterCache) owner(key []byte) string <span class="cov7" title="36">{
                 _, _ = h.Write([]byte{0})
                 _, _ = h.Write([]byte(peer))
                 score := binary.BigEndian.Uint64(h.Sum(nil)[:8])
-                if owner == "" || score &gt; best || (score == best &amp;&amp; peer &lt; owner) </span><span class="cov8" title="57">{
+                if owner == "" || score &gt; best || (score == best &amp;&amp; peer &lt; owner) </span><span class="cov9" title="64">{
                         owner, best = peer, score
                 }</span>
         }
-        <span class="cov7" title="36">return owner</span>
+        <span class="cov8" title="39">return owner</span>
 }
 
 func (c *clusterCache) Get(key []byte) ([]byte, bool, error) <span class="cov4" title="5">{
@@ -3275,10 +3275,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov8" title="57">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov6" title="24">{
+        if b == nil </span><span class="cov7" title="25">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov7" title="33">return *b.(*[]byte)</span>
+        <span class="cov7" title="32">return *b.(*[]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov8" title="57">{
@@ -4090,7 +4090,7 @@ func parseDynamicAppIdleTTL() time.Duration <span class="cov4" title="31">{
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
 func hasDotDotSegment(path string) bool <span class="cov6" title="164">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="9348">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="9354">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="633">{
                 if seg == ".." </span><span class="cov2" title="5">{
@@ -4326,7 +4326,7 @@ func NewDynamicApp(modulePattern, workingDir, venvPath string, envFilePatterns [
 
 // pruneExpiredFailuresLocked removes expired negative-cache entries.
 // Caller must hold d.mu for writing.
-func (d *DynamicApp) pruneExpiredFailuresLocked(now time.Time) <span class="cov5" title="97">{
+func (d *DynamicApp) pruneExpiredFailuresLocked(now time.Time) <span class="cov5" title="140">{
         for key, f := range d.failed </span><span class="cov0" title="0">{
                 if !now.Before(f.expiresAt) </span><span class="cov0" title="0">{
                         delete(d.failed, key)
@@ -4414,47 +4414,47 @@ func (d *DynamicApp) getOrCreateAppOnce(key, module, dir, venv string, envFiles 
                 return nil, errors.New("dynamic app shutting down")
         }</span>
         <span class="cov5" title="143">app, ok := d.apps[key]
-        if ok </span><span class="cov4" title="48">{
+        if ok </span><span class="cov2" title="5">{
                 d.mu.RUnlock()
                 d.mu.Lock()
                 if d.closed </span><span class="cov0" title="0">{
                         d.mu.Unlock()
                         return nil, errors.New("dynamic app shutting down")
                 }</span>
-                <span class="cov4" title="48">if app2, still := d.apps[key]; still </span><span class="cov4" title="48">{
+                <span class="cov2" title="5">if app2, still := d.apps[key]; still </span><span class="cov2" title="5">{
                         d.lastUsed[key] = now
                         d.mu.Unlock()
                         return app2, nil
                 }</span>
                 <span class="cov0" title="0">d.mu.Unlock()</span>
                 // key disappeared between locks; fall through to create path
-        } else<span class="cov5" title="95"> {
+        } else<span class="cov5" title="138"> {
                 if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov1" title="1">{
                         err := f.err
                         d.mu.RUnlock()
                         return nil, err
                 }</span>
-                <span class="cov5" title="94">d.mu.RUnlock()</span>
+                <span class="cov5" title="137">d.mu.RUnlock()</span>
         }
 
-        <span class="cov5" title="94">d.mu.Lock()
+        <span class="cov5" title="137">d.mu.Lock()
         if d.closed </span><span class="cov0" title="0">{
                 d.mu.Unlock()
                 return nil, errors.New("dynamic app shutting down")
         }</span>
-        <span class="cov5" title="94">d.pruneExpiredFailuresLocked(time.Now())
+        <span class="cov5" title="137">d.pruneExpiredFailuresLocked(time.Now())
         app, ok = d.apps[key]
-        if ok </span><span class="cov1" title="1">{
+        if ok </span><span class="cov4" title="23">{
                 d.lastUsed[key] = now
                 d.mu.Unlock()
                 return app, nil
         }</span>
-        <span class="cov5" title="93">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
+        <span class="cov5" title="114">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
                 err := f.err
                 d.mu.Unlock()
                 return nil, err
         }</span>
-        <span class="cov5" title="93">if c, creating := d.inflight[key]; creating </span><span class="cov4" title="50">{
+        <span class="cov5" title="114">if c, creating := d.inflight[key]; creating </span><span class="cov5" title="71">{
                 d.mu.Unlock()
                 &lt;-c.done
                 return c.app, c.err
@@ -4644,14 +4644,14 @@ func (d *DynamicApp) releaseApp(key string) <span class="cov5" title="63">{
         d.mu.Lock()
         defer d.mu.Unlock()
         n := d.inUse[key]
-        if n &lt;= 1 </span><span class="cov5" title="63">{
+        if n &lt;= 1 </span><span class="cov3" title="18">{
                 delete(d.inUse, key)
-                if _, ok := d.apps[key]; ok </span><span class="cov5" title="61">{
+                if _, ok := d.apps[key]; ok </span><span class="cov3" title="16">{
                         d.lastUsed[key] = d.now()
                 }</span>
-                <span class="cov5" title="63">return</span>
+                <span class="cov3" title="18">return</span>
         }
-        <span class="cov0" title="0">d.inUse[key] = n - 1</span>
+        <span class="cov4" title="45">d.inUse[key] = n - 1</span>
 }
 
 func (d *DynamicApp) untrackKeyLocked(absDir, key string) <span class="cov1" title="1">{
