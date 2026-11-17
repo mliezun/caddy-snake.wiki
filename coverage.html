@@ -63,7 +63,7 @@
 				
 				<option value="file3">github.com/mliezun/caddy-snake/caddysnake.go (70.6%)</option>
 				
-				<option value="file4">github.com/mliezun/caddy-snake/dynamic.go (78.8%)</option>
+				<option value="file4">github.com/mliezun/caddy-snake/dynamic.go (78.6%)</option>
 				
 				<option value="file5">github.com/mliezun/caddy-snake/env_file.go (77.9%)</option>
 				
@@ -766,7 +766,7 @@ func newClusterCache(store *cacheStore, cfg *CacheConfig) (*clusterCache, error)
 func (c *clusterCache) owner(key []byte) string <span class="cov7" title="36">{
         var owner string
         var best uint64
-        for _, peer := range c.peers </span><span class="cov9" title="93">{
+        for _, peer := range c.peers </span><span class="cov9" title="94">{
                 h := sha256.New()
                 _, _ = h.Write([]byte(c.namespace))
                 _, _ = h.Write([]byte{0})
@@ -774,7 +774,7 @@ func (c *clusterCache) owner(key []byte) string <span class="cov7" title="36">{
                 _, _ = h.Write([]byte{0})
                 _, _ = h.Write([]byte(peer))
                 score := binary.BigEndian.Uint64(h.Sum(nil)[:8])
-                if owner == "" || score &gt; best || (score == best &amp;&amp; peer &lt; owner) </span><span class="cov8" title="63">{
+                if owner == "" || score &gt; best || (score == best &amp;&amp; peer &lt; owner) </span><span class="cov8" title="57">{
                         owner, best = peer, score
                 }</span>
         }
@@ -3275,10 +3275,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov8" title="57">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov6" title="23">{
+        if b == nil </span><span class="cov6" title="24">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov7" title="34">return *b.(*[]byte)</span>
+        <span class="cov7" title="33">return *b.(*[]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov8" title="57">{
@@ -4090,7 +4090,7 @@ func parseDynamicAppIdleTTL() time.Duration <span class="cov4" title="31">{
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
 func hasDotDotSegment(path string) bool <span class="cov6" title="164">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="9286">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="9348">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="633">{
                 if seg == ".." </span><span class="cov2" title="5">{
@@ -4577,11 +4577,11 @@ func (d *DynamicApp) getOrCreateAppOnce(key, module, dir, venv string, envFiles 
 // requests are never evicted here. Caller holds d.mu.
 func (d *DynamicApp) makeRoomLocked(excludeKey string, now time.Time) []AppServer <span class="cov4" title="43">{
         var evicted []AppServer
-        for key, used := range d.lastUsed </span><span class="cov4" title="27">{
+        for key, used := range d.lastUsed </span><span class="cov4" title="40">{
                 if key == excludeKey || d.inUse[key] &gt; 0 </span><span class="cov1" title="1">{
                         continue</span>
                 }
-                <span class="cov4" title="26">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
+                <span class="cov4" title="39">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
                         if app := d.removeAppLocked(key); app != nil </span><span class="cov1" title="1">{
                                 evicted = append(evicted, app)
                         }</span>
@@ -4644,14 +4644,14 @@ func (d *DynamicApp) releaseApp(key string) <span class="cov5" title="63">{
         d.mu.Lock()
         defer d.mu.Unlock()
         n := d.inUse[key]
-        if n &lt;= 1 </span><span class="cov4" title="45">{
+        if n &lt;= 1 </span><span class="cov5" title="63">{
                 delete(d.inUse, key)
-                if _, ok := d.apps[key]; ok </span><span class="cov4" title="43">{
+                if _, ok := d.apps[key]; ok </span><span class="cov5" title="61">{
                         d.lastUsed[key] = d.now()
                 }</span>
-                <span class="cov4" title="45">return</span>
+                <span class="cov5" title="63">return</span>
         }
-        <span class="cov3" title="18">d.inUse[key] = n - 1</span>
+        <span class="cov0" title="0">d.inUse[key] = n - 1</span>
 }
 
 func (d *DynamicApp) untrackKeyLocked(absDir, key string) <span class="cov1" title="1">{
@@ -5178,22 +5178,22 @@ func loadEnvFiles(workingDir string, paths []string) (map[string]string, error) 
 
 func parseEnvSlice(base []string) map[string]string <span class="cov4" title="27">{
         m := make(map[string]string, len(base))
-        for _, entry := range base </span><span class="cov9" title="2560">{
+        for _, entry := range base </span><span class="cov9" title="2340">{
                 key, value, ok := strings.Cut(entry, "=")
                 if !ok </span><span class="cov0" title="0">{
                         continue</span>
                 }
-                <span class="cov9" title="2560">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
+                <span class="cov9" title="2340">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
                         key = key[:idx]
                 }</span>
-                <span class="cov9" title="2560">m[key] = value</span>
+                <span class="cov9" title="2340">m[key] = value</span>
         }
         <span class="cov4" title="27">return m</span>
 }
 
 func envMapToSlice(m map[string]string) []string <span class="cov4" title="24">{
         out := make([]string, 0, len(m))
-        for k, v := range m </span><span class="cov10" title="2642">{
+        for k, v := range m </span><span class="cov10" title="2422">{
                 out = append(out, k+"="+v)
         }</span>
         <span class="cov4" title="24">return out</span>
