@@ -63,7 +63,7 @@
 				
 				<option value="file3">github.com/mliezun/caddy-snake/caddysnake.go (71.3%)</option>
 				
-				<option value="file4">github.com/mliezun/caddy-snake/dynamic.go (78.6%)</option>
+				<option value="file4">github.com/mliezun/caddy-snake/dynamic.go (77.9%)</option>
 				
 				<option value="file5">github.com/mliezun/caddy-snake/env_file.go (77.9%)</option>
 				
@@ -310,16 +310,16 @@ func (a *AutoreloadableApp) watch() <span class="cov6" title="10">{
                         <span class="cov5" title="6">debounceTimer = time.AfterFunc(debounceDuration, func() </span><span class="cov3" title="3">{
                                 a.reload()
                         }</span>)
-                case err, ok := &lt;-a.watcher.Errors:<span class="cov3" title="3">
-                        if !ok </span><span class="cov3" title="3">{
+                case err, ok := &lt;-a.watcher.Errors:<span class="cov2" title="2">
+                        if !ok </span><span class="cov2" title="2">{
                                 return
                         }</span>
                         <span class="cov0" title="0">a.logger.Error("autoreload watcher error", zap.Error(err))</span>
-                case &lt;-a.stopCh:<span class="cov5" title="7">
+                case &lt;-a.stopCh:<span class="cov5" title="8">
                         if debounceTimer != nil </span><span class="cov3" title="3">{
                                 debounceTimer.Stop()
                         }</span>
-                        <span class="cov5" title="7">return</span>
+                        <span class="cov5" title="8">return</span>
                 }
         }
 }
@@ -763,10 +763,10 @@ func newClusterCache(store *cacheStore, cfg *CacheConfig) (*clusterCache, error)
         }, nil</span>
 }
 
-func (c *clusterCache) owner(key []byte) string <span class="cov7" title="35">{
+func (c *clusterCache) owner(key []byte) string <span class="cov7" title="33">{
         var owner string
         var best uint64
-        for _, peer := range c.peers </span><span class="cov9" title="90">{
+        for _, peer := range c.peers </span><span class="cov9" title="87">{
                 h := sha256.New()
                 _, _ = h.Write([]byte(c.namespace))
                 _, _ = h.Write([]byte{0})
@@ -774,11 +774,11 @@ func (c *clusterCache) owner(key []byte) string <span class="cov7" title="35">{
                 _, _ = h.Write([]byte{0})
                 _, _ = h.Write([]byte(peer))
                 score := binary.BigEndian.Uint64(h.Sum(nil)[:8])
-                if owner == "" || score &gt; best || (score == best &amp;&amp; peer &lt; owner) </span><span class="cov9" title="64">{
+                if owner == "" || score &gt; best || (score == best &amp;&amp; peer &lt; owner) </span><span class="cov8" title="48">{
                         owner, best = peer, score
                 }</span>
         }
-        <span class="cov7" title="35">return owner</span>
+        <span class="cov7" title="33">return owner</span>
 }
 
 func (c *clusterCache) Get(key []byte) ([]byte, bool, error) <span class="cov4" title="5">{
@@ -3301,10 +3301,10 @@ type proxyBufferPool struct {
 
 func (p *proxyBufferPool) Get() []byte <span class="cov8" title="57">{
         b := p.pool.Get()
-        if b == nil </span><span class="cov7" title="27">{
+        if b == nil </span><span class="cov6" title="22">{
                 return make([]byte, 32*1024)
         }</span>
-        <span class="cov7" title="30">return *b.(*[]byte)</span>
+        <span class="cov7" title="35">return *b.(*[]byte)</span>
 }
 
 func (p *proxyBufferPool) Put(b []byte) <span class="cov8" title="57">{
@@ -4116,7 +4116,7 @@ func parseDynamicAppIdleTTL() time.Duration <span class="cov4" title="31">{
 // "/etc"), which would let placeholder-injected values escape the intended
 // directory while passing a check on the normalized result.
 func hasDotDotSegment(path string) bool <span class="cov6" title="164">{
-        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="9345">{
+        for _, seg := range strings.FieldsFunc(path, func(r rune) bool </span><span class="cov10" title="9341">{
                 return r == '/' || r == '\\'
         }</span>) <span class="cov7" title="633">{
                 if seg == ".." </span><span class="cov2" title="5">{
@@ -4470,17 +4470,17 @@ func (d *DynamicApp) getOrCreateAppOnce(key, module, dir, venv string, envFiles 
         }</span>
         <span class="cov5" title="94">d.pruneExpiredFailuresLocked(time.Now())
         app, ok = d.apps[key]
-        if ok </span><span class="cov1" title="1">{
+        if ok </span><span class="cov0" title="0">{
                 d.lastUsed[key] = now
                 d.mu.Unlock()
                 return app, nil
         }</span>
-        <span class="cov5" title="93">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
+        <span class="cov5" title="94">if f, failed := d.failed[key]; failed &amp;&amp; time.Now().Before(f.expiresAt) </span><span class="cov0" title="0">{
                 err := f.err
                 d.mu.Unlock()
                 return nil, err
         }</span>
-        <span class="cov5" title="93">if c, creating := d.inflight[key]; creating </span><span class="cov4" title="50">{
+        <span class="cov5" title="94">if c, creating := d.inflight[key]; creating </span><span class="cov4" title="51">{
                 d.mu.Unlock()
                 &lt;-c.done
                 return c.app, c.err
@@ -4603,11 +4603,11 @@ func (d *DynamicApp) getOrCreateAppOnce(key, module, dir, venv string, envFiles 
 // requests are never evicted here. Caller holds d.mu.
 func (d *DynamicApp) makeRoomLocked(excludeKey string, now time.Time) []AppServer <span class="cov4" title="43">{
         var evicted []AppServer
-        for key, used := range d.lastUsed </span><span class="cov4" title="38">{
+        for key, used := range d.lastUsed </span><span class="cov4" title="36">{
                 if key == excludeKey || d.inUse[key] &gt; 0 </span><span class="cov1" title="1">{
                         continue</span>
                 }
-                <span class="cov4" title="37">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
+                <span class="cov4" title="35">if now.Sub(used) &gt;= d.idleTTL </span><span class="cov1" title="1">{
                         if app := d.removeAppLocked(key); app != nil </span><span class="cov1" title="1">{
                                 evicted = append(evicted, app)
                         }</span>
@@ -5204,22 +5204,22 @@ func loadEnvFiles(workingDir string, paths []string) (map[string]string, error) 
 
 func parseEnvSlice(base []string) map[string]string <span class="cov4" title="27">{
         m := make(map[string]string, len(base))
-        for _, entry := range base </span><span class="cov9" title="2340">{
+        for _, entry := range base </span><span class="cov9" title="2582">{
                 key, value, ok := strings.Cut(entry, "=")
                 if !ok </span><span class="cov0" title="0">{
                         continue</span>
                 }
-                <span class="cov9" title="2340">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
+                <span class="cov9" title="2582">if idx := strings.Index(key, "\x00"); idx &gt;= 0 </span><span class="cov0" title="0">{
                         key = key[:idx]
                 }</span>
-                <span class="cov9" title="2340">m[key] = value</span>
+                <span class="cov9" title="2582">m[key] = value</span>
         }
         <span class="cov4" title="27">return m</span>
 }
 
 func envMapToSlice(m map[string]string) []string <span class="cov4" title="24">{
         out := make([]string, 0, len(m))
-        for k, v := range m </span><span class="cov10" title="2422">{
+        for k, v := range m </span><span class="cov10" title="2664">{
                 out = append(out, k+"="+v)
         }</span>
         <span class="cov4" title="24">return out</span>
@@ -6624,30 +6624,30 @@ func newOutputTee(dst io.Writer, workingDir, app, stream string) *outputTee <spa
         <span class="cov10" title="44">return &amp;outputTee{dst: dst, dir: workingDir, app: app, stream: stream}</span>
 }
 
-func (t *outputTee) Write(p []byte) (int, error) <span class="cov9" title="40">{
+func (t *outputTee) Write(p []byte) (int, error) <span class="cov9" title="38">{
         n, err := t.dst.Write(p)
-        if outputObservers.count.Load() == 0 </span><span class="cov9" title="32">{
+        if outputObservers.count.Load() == 0 </span><span class="cov9" title="31">{
                 return n, err
         }</span>
-        <span class="cov5" title="8">t.mu.Lock()
+        <span class="cov5" title="7">t.mu.Lock()
         defer t.mu.Unlock()
         t.buf = append(t.buf, p...)
-        for </span><span class="cov7" title="13">{
+        for </span><span class="cov6" title="12">{
                 i := bytes.IndexByte(t.buf, '\n')
-                if i &lt; 0 </span><span class="cov5" title="8">{
+                if i &lt; 0 </span><span class="cov5" title="7">{
                         if len(t.buf) &gt; maxObservedLine </span><span class="cov1" title="1">{
                                 t.emit(t.buf)
                                 t.buf = t.buf[:0]
                         }</span>
-                        <span class="cov5" title="8">break</span>
+                        <span class="cov5" title="7">break</span>
                 }
                 <span class="cov4" title="5">t.emit(t.buf[:i])
                 t.buf = t.buf[i+1:]</span>
         }
-        <span class="cov5" title="8">if len(t.buf) == 0 </span><span class="cov4" title="4">{
+        <span class="cov5" title="7">if len(t.buf) == 0 </span><span class="cov4" title="4">{
                 t.buf = nil
         }</span>
-        <span class="cov5" title="8">return n, err</span>
+        <span class="cov5" title="7">return n, err</span>
 }
 
 func (t *outputTee) emit(line []byte) <span class="cov5" title="6">{
